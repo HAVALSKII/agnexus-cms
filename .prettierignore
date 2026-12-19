@@ -1,0 +1,11 @@
+node_modules
+dist
+coverage
+
+apps/api/src/generated
+apps/api/dist
+apps/api/coverage
+
+apps/admin/dist
+
+package-lock.json

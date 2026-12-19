@@ -1,0 +1,29 @@
+{
+  "name": "agnexus-cms",
+  "version": "1.0.0",
+  "private": true,
+  "description": "AG NEXUS Headless CMS",
+  "workspaces": [
+    "apps/api",
+    "apps/admin",
+    "packages/*"
+  ],
+  "scripts": {
+    "dev:api": "npm run start:dev --workspace @agnexus-cms/api",
+    "dev:admin": "npm run dev --workspace @agnexus-cms/admin",
+    "build:api": "npm run build --workspace @agnexus-cms/api",
+    "build:admin": "npm run build --workspace @agnexus-cms/admin",
+    "build": "npm run build:api && npm run build:admin",
+    "db:validate": "prisma validate",
+    "db:generate": "prisma generate",
+    "db:migrate": "prisma migrate dev",
+    "db:studio": "prisma studio",
+    "db:seed": "tsx apps/api/prisma/seed.ts",
+    "admin:create": "tsx apps/api/src/cli/create-admin.ts"
+  },
+  "devDependencies": {
+    "prettier": "^3.10.3",
+    "prisma": "^7.10.1",
+    "tsx": "^4.23.16"
+  }
+}
