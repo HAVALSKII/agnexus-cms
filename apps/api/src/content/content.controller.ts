@@ -18,6 +18,7 @@ import { CsrfGuard } from '../auth/guards/csrf.guard';
 import { PermissionsGuard } from '../auth/guards/permissions.guard';
 import { SessionAuthGuard } from '../auth/guards/session-auth.guard';
 
+import { ContentLifecycleService } from './content-lifecycle.service';
 import { ContentService } from './content.service';
 import { CreateContentDto } from './dto/create-content.dto';
 import { UpdateContentDto } from './dto/update-content.dto';
@@ -26,7 +27,10 @@ import { QueryContentDto } from './dto/query-content.dto';
 @Controller('content')
 @UseGuards(SessionAuthGuard, CsrfGuard, PermissionsGuard)
 export class ContentController {
-  constructor(private readonly contentService: ContentService) {}
+  constructor(
+    private readonly contentService: ContentService,
+    private readonly contentLifecycleService: ContentLifecycleService,
+  ) {}
 
   @Get()
   @RequirePermissions('content.read')
@@ -66,5 +70,50 @@ export class ContentController {
     @CurrentUser() user: AuthenticatedUser,
   ) {
     return this.contentService.remove(id, user.id);
+  }
+
+  @Post(':id/submit-review')
+  @RequirePermissions('content.update')
+  submitReview(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.contentLifecycleService.submitReview(id, user.id);
+  }
+
+  @Post(':id/return-to-draft')
+  @RequirePermissions('content.update')
+  returnToDraft(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.contentLifecycleService.returnToDraft(id, user.id);
+  }
+
+  @Post(':id/publish')
+  @RequirePermissions('content.publish')
+  publish(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.contentLifecycleService.publish(id, user.id);
+  }
+
+  @Post(':id/unpublish')
+  @RequirePermissions('content.publish')
+  unpublish(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.contentLifecycleService.unpublish(id, user.id);
+  }
+
+  @Post(':id/archive')
+  @RequirePermissions('content.publish')
+  archive(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.contentLifecycleService.archive(id, user.id);
   }
 }

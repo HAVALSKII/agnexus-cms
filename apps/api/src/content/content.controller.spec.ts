@@ -2,6 +2,7 @@ import { ContentController } from './content.controller';
 import { ContentService } from './content.service';
 import { ContentType } from '../generated/prisma/client';
 import { AuthenticatedUser } from '../auth/auth.types';
+import { ContentLifecycleService } from './content-lifecycle.service';
 
 describe('ContentController', () => {
   let controller: ContentController;
@@ -27,11 +28,20 @@ describe('ContentController', () => {
     ],
   };
 
+  const contentLifecycleService = {
+    submitReview: jest.fn(),
+    returnToDraft: jest.fn(),
+    publish: jest.fn(),
+    unpublish: jest.fn(),
+    archive: jest.fn(),
+  };
+
   beforeEach(() => {
     jest.clearAllMocks();
 
     controller = new ContentController(
       contentService as unknown as ContentService,
+      contentLifecycleService as unknown as ContentLifecycleService,
     );
   });
 

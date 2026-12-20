@@ -99,6 +99,252 @@ const systemSettings = [
   },
 ];
 
+const demoContent = [
+  {
+    type: 'ARTICLE',
+    status: 'DRAFT',
+    slug: 'demo-agnexus-nuxt-4-architecture',
+    title: 'Архитектура проекта на Nuxt 4: практическое руководство',
+    excerpt: 'Разбираем структуру современного проекта на Nuxt 4.',
+    categorySlug: 'demo-agnexus-articles',
+    readingTime: 8,
+    articleDetails: {
+      contentGoal: 'Обучение разработчиков',
+      targetAudience: 'Frontend-разработчики',
+      keyTakeaway: 'Продуманная архитектура упрощает развитие проекта',
+    },
+  },
+  {
+    type: 'ARTICLE',
+    status: 'DRAFT',
+    slug: 'demo-agnexus-typescript-basics',
+    title: 'TypeScript в веб-разработке: с чего начать',
+    excerpt: 'Основные возможности TypeScript и их применение.',
+    categorySlug: 'demo-agnexus-articles',
+    readingTime: 6,
+    articleDetails: {
+      contentGoal: 'Обучающий материал',
+      targetAudience: 'Начинающие разработчики',
+      keyTakeaway: 'Статическая типизация помогает находить ошибки раньше',
+    },
+  },
+  {
+    type: 'ARTICLE',
+    status: 'REVIEW',
+    slug: 'demo-agnexus-rest-api',
+    title: 'Проектирование REST API для веб-приложения',
+    excerpt: 'Основные принципы проектирования REST API.',
+    categorySlug: 'demo-agnexus-articles',
+    readingTime: 10,
+    articleDetails: {
+      contentGoal: 'Экспертная статья',
+      targetAudience: 'Backend-разработчики',
+      keyTakeaway: 'Контракт API должен быть понятным и стабильным',
+    },
+  },
+  {
+    type: 'ARTICLE',
+    status: 'PUBLISHED',
+    slug: 'demo-agnexus-docker-basics',
+    title: 'Docker для веб-разработчика: основы контейнеризации',
+    excerpt: 'Знакомство с контейнерами и Docker Compose.',
+    categorySlug: 'demo-agnexus-articles',
+    readingTime: 7,
+    articleDetails: {
+      contentGoal: 'Обучающий материал',
+      targetAudience: 'Разработчики и DevOps-инженеры',
+      keyTakeaway: 'Контейнеризация делает окружение воспроизводимым',
+    },
+  },
+  {
+    type: 'ARTICLE',
+    status: 'PUBLISHED',
+    slug: 'demo-agnexus-postgresql',
+    title: 'PostgreSQL: организация данных веб-приложения',
+    excerpt: 'Основы проектирования реляционной базы данных.',
+    categorySlug: 'demo-agnexus-articles',
+    readingTime: 9,
+    articleDetails: {
+      contentGoal: 'Экспертная статья',
+      targetAudience: 'Backend-разработчики',
+      keyTakeaway: 'Хорошая модель данных снижает сложность приложения',
+    },
+  },
+  {
+    type: 'NEWS',
+    status: 'DRAFT',
+    slug: 'demo-agnexus-news-ai-tools',
+    title: 'Демонстрационная новость: инструменты разработки',
+    excerpt: 'Пример новостного материала в статусе черновика.',
+    categorySlug: 'demo-agnexus-news',
+    newsDetails: {
+      sourceSummary: 'Демонстрационный источник для проверки CMS.',
+      practicalImpact: 'Позволяет проверить отображение новостей.',
+    },
+  },
+  {
+    type: 'NEWS',
+    status: 'DRAFT',
+    slug: 'demo-agnexus-news-web-platforms',
+    title: 'Демонстрационная новость: развитие веб-платформ',
+    excerpt: 'Пример новости, ожидающей редакционной обработки.',
+    categorySlug: 'demo-agnexus-news',
+    newsDetails: {
+      sourceSummary: 'Тестовое описание источника.',
+      practicalImpact: 'Проверка работы черновиков новостей.',
+    },
+  },
+  {
+    type: 'NEWS',
+    status: 'REVIEW',
+    slug: 'demo-agnexus-news-security',
+    title: 'Демонстрационная новость: безопасность приложений',
+    excerpt: 'Пример новости, отправленной на проверку.',
+    categorySlug: 'demo-agnexus-news',
+    newsDetails: {
+      sourceSummary: 'Демонстрационная сводка события.',
+      practicalImpact: 'Проверка статуса REVIEW для новостей.',
+    },
+  },
+  {
+    type: 'NEWS',
+    status: 'PUBLISHED',
+    slug: 'demo-agnexus-news-frameworks',
+    title: 'Демонстрационная новость: обновления фреймворков',
+    excerpt: 'Пример опубликованного новостного материала.',
+    categorySlug: 'demo-agnexus-news',
+    newsDetails: {
+      sourceSummary: 'Тестовая сводка опубликованной новости.',
+      practicalImpact: 'Проверка отображения опубликованных новостей.',
+    },
+  },
+  {
+    type: 'NEWS',
+    status: 'ARCHIVED',
+    slug: 'demo-agnexus-news-archive',
+    title: 'Демонстрационная новость: архивный материал',
+    excerpt: 'Пример новости в архиве.',
+    categorySlug: 'demo-agnexus-news',
+    newsDetails: {
+      sourceSummary: 'Тестовый архивный материал.',
+      practicalImpact: 'Проверка фильтрации архивных записей.',
+    },
+  },
+] as const;
+
+async function seedDemoContent(): Promise<void> {
+  console.log('Creating demonstration content...');
+
+  const author = await prisma.user.findUnique({
+    where: { email: 'studioweb@yandex.ru' },
+    select: { id: true },
+  });
+
+  if (!author) {
+    throw new Error('Demo content author studioweb@yandex.ru was not found');
+  }
+
+  const articleCategory = await prisma.category.upsert({
+    where: {
+      contentType_slug: {
+        contentType: 'ARTICLE',
+        slug: 'demo-agnexus-articles',
+      },
+    },
+    update: {},
+    create: {
+      name: 'Демонстрационные статьи',
+      slug: 'demo-agnexus-articles',
+      contentType: 'ARTICLE',
+      description: 'Категория для демонстрационных материалов AG NEXUS',
+    },
+  });
+
+  const newsCategory = await prisma.category.upsert({
+    where: {
+      contentType_slug: {
+        contentType: 'NEWS',
+        slug: 'demo-agnexus-news',
+      },
+    },
+    update: {},
+    create: {
+      name: 'Демонстрационные новости',
+      slug: 'demo-agnexus-news',
+      contentType: 'NEWS',
+      description: 'Категория для демонстрационных новостей AG NEXUS',
+    },
+  });
+
+  const categories = {
+    'demo-agnexus-articles': articleCategory.id,
+    'demo-agnexus-news': newsCategory.id,
+  };
+
+  let created = 0;
+  let skipped = 0;
+
+  for (const item of demoContent) {
+    const existing = await prisma.content.findFirst({
+      where: { slug: item.slug },
+      select: { id: true },
+    });
+
+    if (existing) {
+      skipped++;
+      continue;
+    }
+
+    const publishedAt =
+      item.status === 'PUBLISHED' ? new Date('2026-12-10T10:00:00.000Z') : null;
+
+    const content = await prisma.content.create({
+      data: {
+        type: item.type,
+        status: item.status,
+        slug: item.slug,
+        title: item.title,
+        excerpt: item.excerpt,
+        body: {
+          type: 'doc',
+          content: [
+            {
+              type: 'paragraph',
+              content: [
+                {
+                  type: 'text',
+                  text: item.excerpt,
+                },
+              ],
+            },
+          ],
+        },
+        authorId: author.id,
+        categoryId: categories[item.categorySlug],
+        readingTime: 'readingTime' in item ? item.readingTime : null,
+        publishedAt,
+        ...(item.type === 'ARTICLE' && {
+          articleDetails: {
+            create: item.articleDetails,
+          },
+        }),
+        ...(item.type === 'NEWS' && {
+          newsDetails: {
+            create: item.newsDetails,
+          },
+        }),
+      },
+    });
+
+    console.log(`Created: ${content.slug}`);
+    created++;
+  }
+
+  console.log(
+    `Demo content completed. Created: ${created}, skipped: ${skipped}.`,
+  );
+}
+
 async function main(): Promise<void> {
   console.log('Starting AG NEXUS CMS seed...');
 
@@ -163,6 +409,9 @@ async function main(): Promise<void> {
       create: setting,
     });
   }
+
+  // 4. Создаём демонстрационные материалы.
+  await seedDemoContent();
 
   console.log('AG NEXUS CMS seed completed successfully.');
 }

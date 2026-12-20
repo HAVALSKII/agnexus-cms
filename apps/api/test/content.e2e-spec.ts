@@ -8,6 +8,7 @@ import * as request from 'supertest';
 
 import { AppModule } from '../src/app.module';
 import { ContentService } from '../src/content/content.service';
+import { ContentLifecycleService } from '../src/content/content-lifecycle.service';
 import { SessionAuthGuard } from '../src/auth/guards/session-auth.guard';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { CSRF_COOKIE_NAME } from '../src/auth/auth.constants';
@@ -25,6 +26,14 @@ describe('Content API (e2e)', () => {
     create: jest.fn(),
     update: jest.fn(),
     remove: jest.fn(),
+  };
+
+  const contentLifecycleService = {
+    submitReview: jest.fn(),
+    returnToDraft: jest.fn(),
+    publish: jest.fn(),
+    unpublish: jest.fn(),
+    archive: jest.fn(),
   };
 
   beforeAll(async () => {
@@ -71,6 +80,8 @@ describe('Content API (e2e)', () => {
     })
       .overrideProvider(ContentService)
       .useValue(contentService)
+      .overrideProvider(ContentLifecycleService)
+      .useValue(contentLifecycleService)
       .overrideProvider(PrismaService)
       .useValue({})
       .overrideGuard(SessionAuthGuard)
@@ -258,6 +269,136 @@ describe('Content API (e2e)', () => {
         '11111111-1111-4111-8111-111111111111',
         'test-user-id',
       );
+    });
+  });
+  describe('Content lifecycle endpoints', () => {
+    const contentId = '11111111-1111-4111-8111-111111111111';
+    const basePath = `/api/v1/content/${contentId}`;
+
+    it('allows editor to submit content for review', async () => {
+      const result = {
+        id: contentId,
+        status: 'REVIEW',
+      };
+
+      contentLifecycleService.submitReview.mockResolvedValue(result);
+
+      await authenticatedRequest('post', `${basePath}/submit-review`, [
+        'content.update',
+      ])
+        .expect(201)
+        .expect(result);
+
+      expect(contentLifecycleService.submitReview).toHaveBeenCalledWith(
+        contentId,
+        'test-user-id',
+      );
+    });
+
+    it('denies review submission without content.update permission', async () => {
+      await authenticatedRequest('post', `${basePath}/submit-review`).expect(
+        403,
+      );
+
+      expect(contentLifecycleService.submitReview).not.toHaveBeenCalled();
+    });
+
+    it('allows editor to return content to draft', async () => {
+      const result = {
+        id: contentId,
+        status: 'DRAFT',
+      };
+
+      contentLifecycleService.returnToDraft.mockResolvedValue(result);
+
+      await authenticatedRequest('post', `${basePath}/return-to-draft`, [
+        'content.update',
+      ])
+        .expect(201)
+        .expect(result);
+
+      expect(contentLifecycleService.returnToDraft).toHaveBeenCalledWith(
+        contentId,
+        'test-user-id',
+      );
+    });
+
+    it('denies editor from publishing content', async () => {
+      await authenticatedRequest('post', `${basePath}/publish`, [
+        'content.update',
+      ]).expect(403);
+
+      expect(contentLifecycleService.publish).not.toHaveBeenCalled();
+    });
+
+    it('allows administrator to publish content', async () => {
+      const result = {
+        id: contentId,
+        status: 'PUBLISHED',
+      };
+
+      contentLifecycleService.publish.mockResolvedValue(result);
+
+      await authenticatedRequest('post', `${basePath}/publish`, [
+        'content.publish',
+      ])
+        .expect(201)
+        .expect(result);
+
+      expect(contentLifecycleService.publish).toHaveBeenCalledWith(
+        contentId,
+        'test-user-id',
+      );
+    });
+
+    it('allows administrator to unpublish content', async () => {
+      const result = {
+        id: contentId,
+        status: 'DRAFT',
+      };
+
+      contentLifecycleService.unpublish.mockResolvedValue(result);
+
+      await authenticatedRequest('post', `${basePath}/unpublish`, [
+        'content.publish',
+      ])
+        .expect(201)
+        .expect(result);
+
+      expect(contentLifecycleService.unpublish).toHaveBeenCalledWith(
+        contentId,
+        'test-user-id',
+      );
+    });
+
+    it('allows administrator to archive content', async () => {
+      const result = {
+        id: contentId,
+        status: 'ARCHIVED',
+      };
+
+      contentLifecycleService.archive.mockResolvedValue(result);
+
+      await authenticatedRequest('post', `${basePath}/archive`, [
+        'content.publish',
+      ])
+        .expect(201)
+        .expect(result);
+
+      expect(contentLifecycleService.archive).toHaveBeenCalledWith(
+        contentId,
+        'test-user-id',
+      );
+    });
+
+    it('requires CSRF token for lifecycle mutations', async () => {
+      await request(app.getHttpServer())
+        .post(`${basePath}/publish`)
+        .set('x-test-session', 'active')
+        .set('x-test-permissions', 'content.publish')
+        .expect(403);
+
+      expect(contentLifecycleService.publish).not.toHaveBeenCalled();
     });
   });
 });

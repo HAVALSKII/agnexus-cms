@@ -5,11 +5,12 @@ import { PrismaModule } from '../prisma/prisma.module';
 
 import { ContentController } from './content.controller';
 import { ContentService } from './content.service';
+import { ContentLifecycleService } from './content-lifecycle.service';
 
 @Module({
   imports: [PrismaModule, AuthModule],
   controllers: [ContentController],
-  providers: [ContentService],
-  exports: [ContentService],
+  providers: [ContentService, ContentLifecycleService],
+  exports: [ContentService, ContentLifecycleService],
 })
 export class ContentModule {}

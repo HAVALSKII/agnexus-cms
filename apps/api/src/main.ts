@@ -6,8 +6,16 @@ import { resolve } from 'node:path';
 
 import { AppModule } from './app.module';
 
-config({
-  path: resolve(__dirname, '../../../.env'),
+const envPath = resolve(process.cwd(), '../../.env');
+
+const envResult = config({
+  path: envPath,
+});
+console.log('ENV DEBUG:', {
+  cwd: process.cwd(),
+  dirname: __dirname,
+  envPath: resolve(process.cwd(), '../../.env'),
+  adminOrigin: process.env.ADMIN_ORIGIN,
 });
 
 async function bootstrap(): Promise<void> {

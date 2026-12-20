@@ -1,0 +1,77 @@
+import { apiRequest } from "./api";
+
+import type {
+  ContentItem,
+  ContentLifecycleAction,
+  ContentListResponse,
+  ContentQuery,
+} from "../types/content";
+
+function buildQueryString(query: ContentQuery): string {
+  const params = new URLSearchParams();
+
+  if (query.page !== undefined) {
+    params.set("page", String(query.page));
+  }
+
+  if (query.limit !== undefined) {
+    params.set("limit", String(query.limit));
+  }
+
+  if (query.type) {
+    params.set("type", query.type);
+  }
+
+  if (query.status) {
+    params.set("status", query.status);
+  }
+
+  if (query.search?.trim()) {
+    params.set("search", query.search.trim());
+  }
+
+  const queryString = params.toString();
+
+  return queryString ? `?${queryString}` : "";
+}
+
+export const contentService = {
+  getAll(query: ContentQuery = {}): Promise<ContentListResponse> {
+    return apiRequest<ContentListResponse>(
+      `/content${buildQueryString(query)}`,
+    );
+  },
+
+  submitReview(id: string): Promise<ContentItem> {
+    return this.runLifecycleAction(id, "submit-review");
+  },
+
+  returnToDraft(id: string): Promise<ContentItem> {
+    return this.runLifecycleAction(id, "return-to-draft");
+  },
+
+  publish(id: string): Promise<ContentItem> {
+    return this.runLifecycleAction(id, "publish");
+  },
+
+  unpublish(id: string): Promise<ContentItem> {
+    return this.runLifecycleAction(id, "unpublish");
+  },
+
+  archive(id: string): Promise<ContentItem> {
+    return this.runLifecycleAction(id, "archive");
+  },
+
+  runLifecycleAction(
+    id: string,
+    action: ContentLifecycleAction,
+  ): Promise<ContentItem> {
+    return apiRequest<ContentItem>(
+      `/content/${encodeURIComponent(id)}/${action}`,
+      {
+        method: "POST",
+        csrf: true,
+      },
+    );
+  },
+};
