@@ -13,6 +13,7 @@ import { MediaModule } from './media/media.module';
 import { UsersModule } from './users/users.module';
 import { RolesModule } from './roles/roles.module';
 import { AuditModule } from './audit/audit.module';
+import { SettingsModule } from './settings/settings.module';
 
 @Module({
   imports: [
@@ -25,6 +26,7 @@ import { AuditModule } from './audit/audit.module';
     UsersModule,
     RolesModule,
     AuditModule,
+    SettingsModule,
     ThrottlerModule.forRoot([
       {
         name: 'default',
