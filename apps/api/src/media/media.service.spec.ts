@@ -8,6 +8,9 @@ describe('MediaService', () => {
 
   let prisma: any;
   let storage: any;
+  let settings: {
+    getValue: jest.Mock;
+  };
 
   const validPng = Buffer.from([
     0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d,
@@ -77,7 +80,11 @@ describe('MediaService', () => {
       delete: jest.fn().mockResolvedValue(undefined),
     };
 
-    service = new MediaService(prisma, storage);
+    settings = {
+      getValue: jest.fn().mockResolvedValue(10),
+    };
+
+    service = new MediaService(prisma, storage, settings as any);
   });
 
   describe('upload', () => {
@@ -150,6 +157,80 @@ describe('MediaService', () => {
 
       expect(storage.save).toHaveBeenCalled();
       expect(storage.delete).toHaveBeenCalledWith(expect.any(String));
+    });
+
+    it('rejects a file that exceeds the configured upload size', async () => {
+      settings.getValue.mockResolvedValue(5);
+
+      const file = {
+        ...createFile(),
+        size: 5 * 1024 * 1024 + 1,
+      };
+
+      await expect(service.upload(file as any, 'user-id')).rejects.toThrow(
+        BadRequestException,
+      );
+
+      expect(settings.getValue).toHaveBeenCalledWith(
+        'media.max_upload_size_mb',
+      );
+      expect(storage.save).not.toHaveBeenCalled();
+      expect(prisma.__tx.media.create).not.toHaveBeenCalled();
+    });
+
+    it('allows a file within the configured upload size', async () => {
+      settings.getValue.mockResolvedValue(1);
+
+      const file = createFile();
+
+      const createdMedia = {
+        id: 'media-id',
+        originalName: 'test.png',
+        storageProvider: 'local',
+        storageKey: expect.any(String),
+        mimeType: 'image/png',
+        sizeBytes: BigInt(file.size),
+        uploadedBy: 'user-id',
+      };
+
+      prisma.__tx.media.create.mockResolvedValue(createdMedia);
+      prisma.__tx.auditLog.create.mockResolvedValue({});
+
+      await expect(service.upload(file as any, 'user-id')).resolves.toEqual({
+        ...createdMedia,
+        sizeBytes: file.size,
+      });
+
+      expect(storage.save).toHaveBeenCalled();
+    });
+
+    it.each([0, -1, 1.5, 11, '5', null, {}, true])(
+      'uses the default limit for invalid configured values: %s',
+      async (configuredValue) => {
+        settings.getValue.mockResolvedValue(configuredValue);
+
+        const file = {
+          ...createFile(),
+          size: 10 * 1024 * 1024 + 1,
+        };
+
+        await expect(service.upload(file as any, 'user-id')).rejects.toThrow(
+          BadRequestException,
+        );
+
+        expect(storage.save).not.toHaveBeenCalled();
+      },
+    );
+
+    it('stops upload when reading the setting fails', async () => {
+      settings.getValue.mockRejectedValue(new Error('Database unavailable'));
+
+      await expect(
+        service.upload(createFile() as any, 'user-id'),
+      ).rejects.toThrow('Database unavailable');
+
+      expect(storage.save).not.toHaveBeenCalled();
+      expect(prisma.__tx.media.create).not.toHaveBeenCalled();
     });
   });
 

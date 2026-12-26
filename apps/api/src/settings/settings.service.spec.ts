@@ -55,6 +55,10 @@ describe('SettingsService', () => {
     service = new SettingsService(prisma as unknown as PrismaService);
   });
 
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
   describe('findAll', () => {
     it('returns settings sorted by key', async () => {
       const settings = [existingSetting];
@@ -95,6 +99,82 @@ describe('SettingsService', () => {
     });
   });
 
+  describe('getValue', () => {
+    it('returns a setting value from the database', async () => {
+      prisma.systemSetting.findUnique.mockResolvedValue({
+        value: 'AG NEXUS',
+      });
+
+      await expect(service.getValue('site.name')).resolves.toBe('AG NEXUS');
+
+      expect(prisma.systemSetting.findUnique).toHaveBeenCalledWith({
+        where: { key: 'site.name' },
+        select: { value: true },
+      });
+    });
+
+    it('uses the cached value on subsequent calls', async () => {
+      prisma.systemSetting.findUnique.mockResolvedValue({
+        value: 'AG NEXUS',
+      });
+
+      await service.getValue('site.name');
+      await service.getValue('site.name');
+
+      expect(prisma.systemSetting.findUnique).toHaveBeenCalledTimes(1);
+    });
+
+    it('refreshes the value after the cache TTL expires', async () => {
+      const now = 1_000_000;
+      jest.spyOn(Date, 'now').mockReturnValue(now);
+
+      prisma.systemSetting.findUnique
+        .mockResolvedValueOnce({ value: 'Old value' })
+        .mockResolvedValueOnce({ value: 'New value' });
+
+      await expect(service.getValue('site.name')).resolves.toBe('Old value');
+
+      jest.spyOn(Date, 'now').mockReturnValue(now + 5_001);
+
+      await expect(service.getValue('site.name')).resolves.toBe('New value');
+
+      expect(prisma.systemSetting.findUnique).toHaveBeenCalledTimes(2);
+    });
+
+    it('returns undefined when the setting does not exist', async () => {
+      prisma.systemSetting.findUnique.mockResolvedValue(null);
+
+      await expect(service.getValue('missing.key')).resolves.toBeUndefined();
+
+      expect(prisma.systemSetting.findUnique).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not cache database errors', async () => {
+      prisma.systemSetting.findUnique
+        .mockRejectedValueOnce(new Error('Database unavailable'))
+        .mockResolvedValueOnce({ value: 'Recovered value' });
+
+      await expect(service.getValue('site.name')).rejects.toThrow(
+        'Database unavailable',
+      );
+
+      await expect(service.getValue('site.name')).resolves.toBe(
+        'Recovered value',
+      );
+
+      expect(prisma.systemSetting.findUnique).toHaveBeenCalledTimes(2);
+    });
+
+    it('caches null as a valid JSON value', async () => {
+      prisma.systemSetting.findUnique.mockResolvedValue({ value: null });
+
+      await expect(service.getValue('site.name')).resolves.toBeNull();
+      await expect(service.getValue('site.name')).resolves.toBeNull();
+
+      expect(prisma.systemSetting.findUnique).toHaveBeenCalledTimes(1);
+    });
+  });
+
   describe('update', () => {
     it('updates a setting value and writes an audit log', async () => {
       const updatedSetting = {
@@ -128,6 +208,49 @@ describe('SettingsService', () => {
           },
         },
       });
+    });
+
+    it('invalidates the cached value after a successful update', async () => {
+      prisma.systemSetting.findUnique.mockResolvedValue({
+        value: 'Old value',
+      });
+
+      await service.getValue('site.name');
+
+      tx.systemSetting.update.mockResolvedValue({
+        ...existingSetting,
+        value: 'New value',
+      });
+
+      await service.update('site.name', { value: 'New value' }, 'admin-id');
+
+      prisma.systemSetting.findUnique.mockResolvedValue({
+        value: 'New value',
+      });
+
+      await expect(service.getValue('site.name')).resolves.toBe('New value');
+
+      expect(prisma.systemSetting.findUnique).toHaveBeenCalledTimes(2);
+    });
+
+    it('does not invalidate the cache when the update transaction fails', async () => {
+      prisma.systemSetting.findUnique.mockResolvedValue({
+        value: 'Cached value',
+      });
+
+      await service.getValue('site.name');
+
+      prisma.$transaction.mockRejectedValueOnce(
+        new Error('Database unavailable'),
+      );
+
+      await expect(
+        service.update('site.name', { value: 'New value' }, 'admin-id'),
+      ).rejects.toThrow('Database unavailable');
+
+      await expect(service.getValue('site.name')).resolves.toBe('Cached value');
+
+      expect(prisma.systemSetting.findUnique).toHaveBeenCalledTimes(1);
     });
 
     it('updates the public flag and records its previous and new values', async () => {

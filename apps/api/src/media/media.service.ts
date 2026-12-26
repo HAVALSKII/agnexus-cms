@@ -7,6 +7,7 @@ import {
 import { randomUUID } from 'node:crypto';
 
 import { PrismaService } from '../prisma/prisma.service';
+import { SettingsService } from '../settings/settings.service';
 
 import {
   MEDIA_ALLOWED_MIME_TYPES,
@@ -20,6 +21,10 @@ import { QueryMediaDto } from './dto/query-media.dto';
 import { UpdateMediaDto } from './dto/update-media.dto';
 import { LocalStorageService } from './storage/local-storage.service';
 
+const MAX_UPLOAD_SIZE_SETTING_KEY = 'media.max_upload_size_mb';
+const DEFAULT_MAX_UPLOAD_SIZE_MB = 10;
+const BYTES_IN_MEGABYTE = 1024 * 1024;
+
 @Injectable()
 export class MediaService {
   private readonly logger = new Logger(MediaService.name);
@@ -27,6 +32,7 @@ export class MediaService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly localStorageService: LocalStorageService,
+    private readonly settingsService: SettingsService,
   ) {}
 
   private serializeMedia<T extends { sizeBytes: bigint }>(media: T) {
@@ -36,12 +42,30 @@ export class MediaService {
     };
   }
 
+  private async getMaxUploadSizeBytes(): Promise<number> {
+    const configuredValue = await this.settingsService.getValue(
+      MAX_UPLOAD_SIZE_SETTING_KEY,
+    );
+
+    const isValid =
+      typeof configuredValue === 'number' &&
+      Number.isInteger(configuredValue) &&
+      configuredValue >= 1 &&
+      configuredValue <= DEFAULT_MAX_UPLOAD_SIZE_MB;
+
+    const maxSizeMb = isValid ? configuredValue : DEFAULT_MAX_UPLOAD_SIZE_MB;
+
+    return Math.min(maxSizeMb * BYTES_IN_MEGABYTE, MEDIA_MAX_FILE_SIZE);
+  }
+
   async upload(file: Express.Multer.File, actorId: string) {
     if (!file) {
       throw new BadRequestException('File is required');
     }
 
-    if (file.size > MEDIA_MAX_FILE_SIZE) {
+    const maxUploadSizeBytes = await this.getMaxUploadSizeBytes();
+
+    if (file.size > maxUploadSizeBytes) {
       throw new BadRequestException('File is too large');
     }
 
