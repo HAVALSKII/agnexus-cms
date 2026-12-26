@@ -10,6 +10,7 @@ import { ContentModule } from './content/content.module';
 import { CategoriesModule } from './categories/categories.module';
 import { TagsModule } from './tags/tags.module';
 import { MediaModule } from './media/media.module';
+import { UsersModule } from './users/users.module';
 
 @Module({
   imports: [
@@ -19,6 +20,7 @@ import { MediaModule } from './media/media.module';
     CategoriesModule,
     TagsModule,
     MediaModule,
+    UsersModule,
     ThrottlerModule.forRoot([
       {
         name: 'default',

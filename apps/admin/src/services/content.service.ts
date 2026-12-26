@@ -7,6 +7,11 @@ import type {
   ContentQuery,
 } from "../types/content";
 
+import type {
+  CreateContentPayload,
+  UpdateContentPayload,
+} from "../types/content";
+
 function buildQueryString(query: ContentQuery): string {
   const params = new URLSearchParams();
 
@@ -73,5 +78,24 @@ export const contentService = {
         csrf: true,
       },
     );
+  },
+  getOne(id: string): Promise<ContentItem> {
+    return apiRequest<ContentItem>(`/content/${encodeURIComponent(id)}`);
+  },
+
+  create(payload: CreateContentPayload): Promise<ContentItem> {
+    return apiRequest<ContentItem>("/content", {
+      method: "POST",
+      body: JSON.stringify(payload),
+      csrf: true,
+    });
+  },
+
+  update(id: string, payload: UpdateContentPayload): Promise<ContentItem> {
+    return apiRequest<ContentItem>(`/content/${encodeURIComponent(id)}`, {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+      csrf: true,
+    });
   },
 };

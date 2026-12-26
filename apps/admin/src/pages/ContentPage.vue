@@ -1,22 +1,15 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from "vue";
-
-import { ApiRequestError } from "../services/api";
+import { computed, onMounted, onUnmounted, ref, watch } from "vue";
+import ContentFormModal from "../components/content/ContentFormModal.vue";
 import { contentService } from "../services/content.service";
+import { ApiRequestError } from "../services/api";
 import { useAuthStore } from "../stores/auth.store";
-
-import type {
-  ContentItem,
-  ContentLifecycleAction,
-  ContentStatus,
-  ContentType,
-} from "../types/content";
+import type { ContentItem, ContentStatus, ContentType } from "../types/content";
 
 const authStore = useAuthStore();
 
 const items = ref<ContentItem[]>([]);
 const loading = ref(false);
-const actionLoadingId = ref<string | null>(null);
 const errorMessage = ref("");
 const successMessage = ref("");
 
@@ -25,70 +18,68 @@ const selectedType = ref<ContentType | "">("");
 const selectedStatus = ref<ContentStatus | "">("");
 
 const page = ref(1);
-const limit = 20;
+const limit = ref(20);
 const total = ref(0);
 const totalPages = ref(0);
 
-let searchTimeout: ReturnType<typeof setTimeout> | undefined;
+const showForm = ref(false);
+const editingContentId = ref<string | null>(null);
 
-const hasFilters = computed(
-  () =>
-    Boolean(search.value.trim()) ||
-    Boolean(selectedType.value) ||
-    Boolean(selectedStatus.value),
+let searchTimeout: ReturnType<typeof setTimeout> | undefined;
+let successTimeout: ReturnType<typeof setTimeout> | undefined;
+
+const canCreateContent = computed(() =>
+  authStore.hasPermission("content.create"),
 );
 
-const visibleRange = computed(() => {
-  if (total.value === 0) {
-    return "0";
-  }
+const canUpdateContent = computed(() =>
+  authStore.hasPermission("content.update"),
+);
 
-  const from = (page.value - 1) * limit + 1;
-  const to = Math.min(page.value * limit, total.value);
+const canPublishContent = computed(() =>
+  authStore.hasPermission("content.publish"),
+);
 
-  return `${from}–${to}`;
-});
+const hasActiveFilters = computed(() =>
+  Boolean(search.value || selectedType.value || selectedStatus.value),
+);
 
-function getStatusLabel(status: ContentStatus): string {
-  const labels: Record<ContentStatus, string> = {
-    DRAFT: "Черновик",
-    REVIEW: "На проверке",
-    SCHEDULED: "Запланировано",
-    PUBLISHED: "Опубликовано",
-    ARCHIVED: "В архиве",
-  };
+const statusLabels: Record<ContentStatus, string> = {
+  DRAFT: "Черновик",
+  REVIEW: "На проверке",
+  SCHEDULED: "Запланирован",
+  PUBLISHED: "Опубликован",
+  ARCHIVED: "В архиве",
+};
 
-  return labels[status];
-}
+const typeLabels: Record<ContentType, string> = {
+  ARTICLE: "Статья",
+  NEWS: "Новость",
+};
 
-function getTypeLabel(type: ContentType): string {
-  return type === "ARTICLE" ? "Статья" : "Новость";
+function formatDate(value: string): string {
+  return new Intl.DateTimeFormat("ru-RU", {
+    dateStyle: "short",
+    timeStyle: "short",
+  }).format(new Date(value));
 }
 
 function getStatusClass(status: ContentStatus): string {
   return `content-status--${status.toLowerCase()}`;
 }
 
-function formatDate(value: string): string {
-  const date = new Date(value);
+function showSuccess(message: string) {
+  successMessage.value = message;
 
-  if (Number.isNaN(date.getTime())) {
-    return "—";
-  }
+  if (successTimeout) clearTimeout(successTimeout);
 
-  return new Intl.DateTimeFormat("ru-RU", {
-    day: "2-digit",
-    month: "short",
-    year: "numeric",
-  }).format(date);
+  successTimeout = setTimeout(() => {
+    successMessage.value = "";
+  }, 4000);
 }
 
 function getErrorMessage(error: unknown): string {
   if (error instanceof ApiRequestError) {
-    if (error.status === 409) {
-      return "Материал уже изменён. Обновите список и повторите действие.";
-    }
-
     if (error.status === 403) {
       return "Недостаточно прав для выполнения операции.";
     }
@@ -96,31 +87,37 @@ function getErrorMessage(error: unknown): string {
     if (error.status === 404) {
       return "Материал не найден. Возможно, он был удалён.";
     }
+
+    if (error.status === 409) {
+      return (
+        error.message || "Операция конфликтует с текущим состоянием материала."
+      );
+    }
+
+    return error.message || "Ошибка при обращении к серверу.";
   }
 
-  if (error instanceof Error) {
-    return error.message;
-  }
-
-  return "Произошла ошибка. Попробуйте ещё раз.";
+  return error instanceof Error
+    ? error.message
+    : "Произошла непредвиденная ошибка.";
 }
 
-async function loadContent(): Promise<void> {
+async function loadContent() {
   loading.value = true;
   errorMessage.value = "";
 
   try {
-    const result = await contentService.getAll({
+    const response = await contentService.getAll({
       page: page.value,
-      limit,
+      limit: limit.value,
+      search: search.value.trim() || undefined,
       type: selectedType.value || undefined,
       status: selectedStatus.value || undefined,
-      search: search.value.trim() || undefined,
     });
 
-    items.value = result.items;
-    total.value = result.pagination.total;
-    totalPages.value = result.pagination.totalPages;
+    items.value = response.items;
+    total.value = response.pagination.total;
+    totalPages.value = response.pagination.totalPages;
   } catch (error) {
     errorMessage.value = getErrorMessage(error);
   } finally {
@@ -128,180 +125,220 @@ async function loadContent(): Promise<void> {
   }
 }
 
-function resetFilters(): void {
+function openCreateForm() {
+  editingContentId.value = null;
+  showForm.value = true;
+}
+
+function openEditForm(contentId: string) {
+  editingContentId.value = contentId;
+  showForm.value = true;
+}
+
+function handleFormSaved() {
+  const isEditing = Boolean(editingContentId.value);
+
+  showForm.value = false;
+  editingContentId.value = null;
+
+  showSuccess(
+    isEditing ? "Материал успешно обновлён." : "Материал успешно создан.",
+  );
+
+  page.value = 1;
+  void loadContent();
+}
+
+function resetFilters() {
   search.value = "";
   selectedType.value = "";
   selectedStatus.value = "";
   page.value = 1;
 }
 
-function changePage(nextPage: number): void {
-  if (nextPage < 1 || nextPage > totalPages.value) {
-    return;
-  }
-
-  page.value = nextPage;
-}
-
-function getAvailableActions(item: ContentItem): ContentLifecycleAction[] {
-  const actions: ContentLifecycleAction[] = [];
-
-  if (item.status === "DRAFT") {
-    if (authStore.hasPermission("content.update")) {
-      actions.push("submit-review");
-    }
-
-    if (authStore.hasPermission("content.publish")) {
-      actions.push("publish", "archive");
-    }
-  }
-
-  if (item.status === "REVIEW") {
-    if (authStore.hasPermission("content.update")) {
-      actions.push("return-to-draft");
-    }
-
-    if (authStore.hasPermission("content.publish")) {
-      actions.push("publish", "archive");
-    }
-  }
-
-  if (item.status === "PUBLISHED") {
-    if (authStore.hasPermission("content.publish")) {
-      actions.push("unpublish", "archive");
-    }
-  }
-
-  return actions;
-}
-
-function getActionLabel(action: ContentLifecycleAction): string {
-  const labels: Record<ContentLifecycleAction, string> = {
-    "submit-review": "На проверку",
-    "return-to-draft": "В черновик",
-    publish: "Опубликовать",
-    unpublish: "Снять с публикации",
-    archive: "В архив",
+async function runLifecycleAction(
+  item: ContentItem,
+  action:
+    "submit-review" | "return-to-draft" | "publish" | "unpublish" | "archive",
+) {
+  const actionLabels = {
+    "submit-review": "отправить материал на проверку",
+    "return-to-draft": "вернуть материал в черновики",
+    publish: "опубликовать материал",
+    unpublish: "снять материал с публикации",
+    archive: "переместить материал в архив",
   };
 
-  return labels[action];
-}
-
-async function executeAction(
-  item: ContentItem,
-  action: ContentLifecycleAction,
-): Promise<void> {
-  if (actionLoadingId.value) {
-    return;
-  }
-
-  if (action === "archive") {
+  if (action === "archive" || action === "unpublish") {
     const confirmed = window.confirm(
-      `Переместить материал «${item.title}» в архив?`,
+      `Вы действительно хотите ${actionLabels[action]} «${item.title}»?`,
     );
 
-    if (!confirmed) {
-      return;
-    }
+    if (!confirmed) return;
   }
 
-  actionLoadingId.value = item.id;
   errorMessage.value = "";
-  successMessage.value = "";
 
   try {
     switch (action) {
       case "submit-review":
         await contentService.submitReview(item.id);
         break;
-
       case "return-to-draft":
         await contentService.returnToDraft(item.id);
         break;
-
       case "publish":
         await contentService.publish(item.id);
         break;
-
       case "unpublish":
         await contentService.unpublish(item.id);
         break;
-
       case "archive":
         await contentService.archive(item.id);
         break;
     }
 
-    successMessage.value = `Операция «${getActionLabel(action).toLowerCase()}» выполнена.`;
-
+    showSuccess("Статус материала успешно изменён.");
     await loadContent();
   } catch (error) {
     errorMessage.value = getErrorMessage(error);
-  } finally {
-    actionLoadingId.value = null;
   }
 }
 
-watch([selectedType, selectedStatus], () => {
-  page.value = 1;
-  void loadContent();
-});
+function canRunAction(
+  item: ContentItem,
+  action:
+    "submit-review" | "return-to-draft" | "publish" | "unpublish" | "archive",
+): boolean {
+  switch (action) {
+    case "submit-review":
+    case "return-to-draft":
+      return (
+        canUpdateContent.value &&
+        (item.status === "DRAFT" || item.status === "REVIEW")
+      );
 
-watch(search, () => {
-  page.value = 1;
+    case "publish":
+      return (
+        canPublishContent.value &&
+        (item.status === "DRAFT" || item.status === "REVIEW")
+      );
 
-  if (searchTimeout) {
-    clearTimeout(searchTimeout);
+    case "unpublish":
+      return canPublishContent.value && item.status === "PUBLISHED";
+
+    case "archive":
+      return (
+        canPublishContent.value &&
+        ["DRAFT", "REVIEW", "PUBLISHED"].includes(item.status)
+      );
+  }
+}
+
+function getVisiblePages(): number[] {
+  const pages = new Set<number>();
+
+  pages.add(1);
+  pages.add(totalPages.value);
+
+  for (
+    let current = Math.max(1, page.value - 2);
+    current <= Math.min(totalPages.value, page.value + 2);
+    current++
+  ) {
+    pages.add(current);
   }
 
+  return [...pages].filter((value) => value > 0).sort((a, b) => a - b);
+}
+
+function goToPage(nextPage: number) {
+  if (nextPage < 1 || nextPage > totalPages.value || nextPage === page.value) {
+    return;
+  }
+
+  page.value = nextPage;
+  void loadContent();
+}
+
+watch([search, selectedType, selectedStatus], () => {
+  if (searchTimeout) clearTimeout(searchTimeout);
+
   searchTimeout = setTimeout(() => {
+    page.value = 1;
     void loadContent();
   }, 350);
-});
-
-watch(page, () => {
-  void loadContent();
 });
 
 onMounted(() => {
   void loadContent();
 });
+
+onUnmounted(() => {
+  if (searchTimeout) clearTimeout(searchTimeout);
+  if (successTimeout) clearTimeout(successTimeout);
+});
 </script>
 
 <template>
   <section class="content-page">
-    <div class="content-page__heading">
+    <header class="content-page__header">
       <div>
-        <h1>Управление контентом</h1>
-        <p>Создание, публикация и управление материалами сайта.</p>
+        <span class="content-page__eyebrow">УПРАВЛЕНИЕ КОНТЕНТОМ</span>
+        <h1>Материалы</h1>
+        <p>Управление статьями и новостями сайта</p>
       </div>
 
       <button
-        class="content-button content-button--secondary"
+        v-if="canCreateContent"
         type="button"
-        :disabled="loading"
-        @click="loadContent"
+        class="content-button content-button--primary"
+        @click="openCreateForm"
       >
-        <span aria-hidden="true">↻</span>
-        Обновить
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M12 5v14M5 12h14" />
+        </svg>
+        Создать материал
       </button>
-    </div>
+    </header>
+
+    <Transition name="content-message">
+      <div v-if="successMessage" class="content-alert content-alert--success">
+        <span>{{ successMessage }}</span>
+        <button type="button" aria-label="Закрыть" @click="successMessage = ''">
+          ×
+        </button>
+      </div>
+    </Transition>
+
+    <Transition name="content-message">
+      <div v-if="errorMessage" class="content-alert content-alert--error">
+        <span>{{ errorMessage }}</span>
+        <button type="button" aria-label="Закрыть" @click="errorMessage = ''">
+          ×
+        </button>
+      </div>
+    </Transition>
 
     <div class="content-toolbar">
-      <div class="content-search">
-        <span class="content-search__icon" aria-hidden="true">⌕</span>
+      <label class="content-search">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <circle cx="10.8" cy="10.8" r="6.8" />
+          <path d="m16 16 4 4" />
+        </svg>
+
         <input
           v-model="search"
           type="search"
           placeholder="Поиск по названию или slug..."
           aria-label="Поиск материалов"
         />
-      </div>
+      </label>
 
       <select
         v-model="selectedType"
         class="content-filter"
-        aria-label="Тип материала"
+        aria-label="Фильтр по типу"
       >
         <option value="">Все типы</option>
         <option value="ARTICLE">Статьи</option>
@@ -311,7 +348,7 @@ onMounted(() => {
       <select
         v-model="selectedStatus"
         class="content-filter"
-        aria-label="Статус материала"
+        aria-label="Фильтр по статусу"
       >
         <option value="">Все статусы</option>
         <option value="DRAFT">Черновики</option>
@@ -322,160 +359,793 @@ onMounted(() => {
       </select>
 
       <button
-        v-if="hasFilters"
-        class="content-button content-button--text"
+        v-if="hasActiveFilters"
         type="button"
+        class="content-button content-button--secondary content-reset"
         @click="resetFilters"
       >
         Сбросить
       </button>
     </div>
 
-    <div v-if="successMessage" class="content-alert content-alert--success">
-      {{ successMessage }}
-      <button
-        type="button"
-        aria-label="Закрыть уведомление"
-        @click="successMessage = ''"
-      >
-        ×
-      </button>
-    </div>
-
-    <div v-if="errorMessage" class="content-alert content-alert--error">
-      {{ errorMessage }}
-      <button
-        type="button"
-        aria-label="Закрыть уведомление"
-        @click="errorMessage = ''"
-      >
-        ×
-      </button>
-    </div>
-
     <div class="content-table-card">
       <div class="content-table-card__header">
         <div>
-          <h2>Материалы</h2>
-          <span>Всего: {{ total }}</span>
+          <h2>Список материалов</h2>
+          <span v-if="loading" class="content-loading-label">
+            Обновление...
+          </span>
         </div>
 
-        <span v-if="loading" class="content-loading-label"> Загрузка... </span>
+        <span class="content-total">Всего: {{ total }}</span>
       </div>
 
       <div class="content-table-wrapper">
         <table class="content-table">
           <thead>
             <tr>
-              <th>Материал</th>
+              <th class="content-column-material">Материал</th>
               <th>Тип</th>
               <th>Категория</th>
               <th>Автор</th>
               <th>Статус</th>
               <th>Обновлён</th>
-              <th>Действия</th>
+              <th class="content-column-actions">Действия</th>
             </tr>
           </thead>
 
           <tbody>
             <tr v-if="loading && items.length === 0">
               <td colspan="7" class="content-table__message">
-                Загружаем материалы...
+                <span class="content-spinner" />
+                Загрузка материалов...
               </td>
             </tr>
 
             <tr v-else-if="items.length === 0">
               <td colspan="7" class="content-table__message">
-                Материалы не найдены.
+                {{
+                  hasActiveFilters
+                    ? "По заданным условиям материалы не найдены."
+                    : "Материалов пока нет."
+                }}
               </td>
             </tr>
 
             <tr v-for="item in items" v-else :key="item.id">
-              <td>
-                <div class="content-table__title">
-                  <strong>{{ item.title }}</strong>
-                  <span>{{ item.slug }}</span>
+              <td class="content-column-material">
+                <div class="content-title-cell">
+                  <strong :title="item.title">{{ item.title }}</strong>
+                  <span :title="item.slug">{{ item.slug }}</span>
                 </div>
               </td>
 
               <td>
                 <span class="content-type">
-                  {{ getTypeLabel(item.type) }}
+                  {{ typeLabels[item.type] }}
                 </span>
               </td>
 
-              <td>{{ item.category?.name || "Без категории" }}</td>
+              <td class="content-muted">
+                {{ item.category?.name || "—" }}
+              </td>
 
-              <td>{{ item.author.displayName || "—" }}</td>
+              <td class="content-muted">
+                {{ item.author?.displayName || "—" }}
+              </td>
 
               <td>
                 <span
                   class="content-status"
                   :class="getStatusClass(item.status)"
                 >
-                  {{ getStatusLabel(item.status) }}
+                  {{ statusLabels[item.status] }}
                 </span>
               </td>
 
-              <td class="content-table__date">
+              <td class="content-date">
                 {{ formatDate(item.updatedAt) }}
               </td>
 
-              <td>
-                <div
-                  v-if="getAvailableActions(item).length"
-                  class="content-actions"
-                >
+              <td class="content-column-actions">
+                <div class="content-actions">
                   <button
-                    v-for="action in getAvailableActions(item)"
-                    :key="action"
+                    v-if="canUpdateContent"
                     type="button"
-                    class="content-action"
-                    :class="{
-                      'content-action--primary': action === 'publish',
-                      'content-action--danger': action === 'archive',
-                    }"
-                    :disabled="actionLoadingId !== null"
-                    @click="executeAction(item, action)"
+                    class="content-icon-button"
+                    title="Редактировать"
+                    aria-label="Редактировать"
+                    @click="openEditForm(item.id)"
                   >
-                    {{
-                      actionLoadingId === item.id
-                        ? "..."
-                        : getActionLabel(action)
-                    }}
+                    <svg viewBox="0 0 24 24" aria-hidden="true">
+                      <path
+                        d="m14 5 5 5M4 20l4.2-.8L19 8.4a2.1 2.1 0 0 0-3-3L5.2 16.2 4 20Z"
+                      />
+                    </svg>
+                  </button>
+
+                  <button
+                    v-if="canRunAction(item, 'submit-review')"
+                    type="button"
+                    class="content-icon-button"
+                    title="Отправить на проверку"
+                    aria-label="Отправить на проверку"
+                    @click="runLifecycleAction(item, 'submit-review')"
+                  >
+                    <svg viewBox="0 0 24 24" aria-hidden="true">
+                      <path d="M4 12h15M13 5l7 7-7 7" />
+                    </svg>
+                  </button>
+
+                  <button
+                    v-if="canRunAction(item, 'return-to-draft')"
+                    type="button"
+                    class="content-icon-button"
+                    title="Вернуть в черновики"
+                    aria-label="Вернуть в черновики"
+                    @click="runLifecycleAction(item, 'return-to-draft')"
+                  >
+                    <svg viewBox="0 0 24 24" aria-hidden="true">
+                      <path d="M20 12H5m7 7-7-7 7-7" />
+                    </svg>
+                  </button>
+
+                  <button
+                    v-if="canRunAction(item, 'publish')"
+                    type="button"
+                    class="content-icon-button content-icon-button--primary"
+                    title="Опубликовать"
+                    aria-label="Опубликовать"
+                    @click="runLifecycleAction(item, 'publish')"
+                  >
+                    <svg viewBox="0 0 24 24" aria-hidden="true">
+                      <path d="M12 16V4m-5 5 5-5 5 5M5 14v5h14v-5" />
+                    </svg>
+                  </button>
+
+                  <button
+                    v-if="canRunAction(item, 'unpublish')"
+                    type="button"
+                    class="content-icon-button"
+                    title="Снять с публикации"
+                    aria-label="Снять с публикации"
+                    @click="runLifecycleAction(item, 'unpublish')"
+                  >
+                    <svg viewBox="0 0 24 24" aria-hidden="true">
+                      <path d="M12 4v12m-5-5 5 5 5-5M5 19h14" />
+                    </svg>
+                  </button>
+
+                  <button
+                    v-if="canRunAction(item, 'archive')"
+                    type="button"
+                    class="content-icon-button content-icon-button--danger"
+                    title="Переместить в архив"
+                    aria-label="Переместить в архив"
+                    @click="runLifecycleAction(item, 'archive')"
+                  >
+                    <svg viewBox="0 0 24 24" aria-hidden="true">
+                      <path d="M4 7h16v13H4zM3 4h18v3H3zM9 11h6" />
+                    </svg>
                   </button>
                 </div>
-
-                <span v-else class="content-table__empty-action"> — </span>
               </td>
             </tr>
           </tbody>
         </table>
       </div>
 
-      <div class="content-pagination">
-        <span> Показано {{ visibleRange }} из {{ total }} </span>
+      <footer v-if="totalPages > 1" class="content-pagination">
+        <span> Страница {{ page }} из {{ totalPages }} </span>
 
         <div class="content-pagination__controls">
           <button
             type="button"
-            :disabled="page <= 1 || loading"
-            @click="changePage(page - 1)"
+            :disabled="page <= 1"
+            aria-label="Предыдущая страница"
+            @click="goToPage(page - 1)"
           >
             Назад
           </button>
 
-          <span> {{ page }} / {{ Math.max(totalPages, 1) }} </span>
+          <template
+            v-for="(pageNumber, index) in getVisiblePages()"
+            :key="pageNumber"
+          >
+            <span
+              v-if="index > 0 && pageNumber - getVisiblePages()[index - 1] > 1"
+              class="content-pagination__dots"
+            >
+              …
+            </span>
+
+            <button
+              type="button"
+              :class="{ 'is-active': pageNumber === page }"
+              :aria-current="pageNumber === page ? 'page' : undefined"
+              @click="goToPage(pageNumber)"
+            >
+              {{ pageNumber }}
+            </button>
+          </template>
 
           <button
             type="button"
-            :disabled="page >= totalPages || loading"
-            @click="changePage(page + 1)"
+            :disabled="page >= totalPages"
+            aria-label="Следующая страница"
+            @click="goToPage(page + 1)"
           >
             Далее
           </button>
         </div>
-      </div>
+      </footer>
     </div>
+
+    <ContentFormModal
+      v-model="showForm"
+      :content-id="editingContentId"
+      @saved="handleFormSaved"
+    />
   </section>
 </template>
+
+<style scoped>
+.content-page {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.content-page__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+}
+
+.content-page__eyebrow {
+  display: block;
+  margin-bottom: 8px;
+  color: #7882b3;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 1.2px;
+}
+
+.content-page__header h1 {
+  margin: 0;
+  color: #252a38;
+  font-size: 23px;
+  font-weight: 650;
+  letter-spacing: -0.5px;
+}
+
+.content-page__header p {
+  margin: 7px 0 0;
+  color: #858b99;
+  font-size: 12px;
+}
+
+.content-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 14px;
+  border: 1px solid #e9ebf0;
+  border-radius: 10px;
+  background: #fff;
+}
+
+.content-search {
+  position: relative;
+  display: flex;
+  min-width: 180px;
+  height: 39px;
+  flex: 1;
+  align-items: center;
+}
+
+.content-search svg {
+  position: absolute;
+  left: 12px;
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: #969cab;
+  stroke-width: 1.7;
+  pointer-events: none;
+}
+
+.content-search input,
+.content-filter {
+  width: 100%;
+  height: 39px;
+  border: 1px solid #e2e5ec;
+  border-radius: 7px;
+  outline: none;
+  background: #fff;
+  color: #34384a;
+  font: inherit;
+  font-size: 12px;
+  transition:
+    border-color 0.15s,
+    box-shadow 0.15s;
+}
+
+.content-search input {
+  padding: 0 12px 0 37px;
+}
+
+.content-search input::placeholder {
+  color: #a4a9b5;
+}
+
+.content-search input:focus,
+.content-filter:focus {
+  border-color: #858fca;
+  box-shadow: 0 0 0 3px rgb(112 123 169 / 12%);
+}
+
+.content-filter {
+  width: 160px;
+  flex: 0 0 160px;
+  padding: 0 10px;
+  cursor: pointer;
+}
+
+.content-button {
+  display: inline-flex;
+  min-height: 39px;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 0 14px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  cursor: pointer;
+  font: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  transition:
+    background 0.15s,
+    border-color 0.15s;
+}
+
+.content-button svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.content-button--primary {
+  background: #30364a;
+  color: #fff;
+}
+
+.content-button--primary:hover {
+  background: #424b68;
+}
+
+.content-button--secondary {
+  border-color: #e3e6ed;
+  background: #fff;
+  color: #626a7d;
+}
+
+.content-button--secondary:hover {
+  background: #f7f8fa;
+}
+
+.content-reset {
+  flex: 0 0 auto;
+}
+
+.content-alert {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+  border: 1px solid;
+  border-radius: 8px;
+  font-size: 12px;
+}
+
+.content-alert button {
+  border: 0;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  font-size: 19px;
+}
+
+.content-alert--success {
+  border-color: #cce8d7;
+  background: #f1faf4;
+  color: #287348;
+}
+
+.content-alert--error {
+  border-color: #f0d1d1;
+  background: #fff5f5;
+  color: #a63e3e;
+}
+
+.content-table-card {
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid #e9ebf0;
+  border-radius: 11px;
+  background: #fff;
+}
+
+.content-table-card__header {
+  display: flex;
+  min-height: 62px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 15px;
+  padding: 14px 19px;
+  border-bottom: 1px solid #edf0f4;
+}
+
+.content-table-card__header h2 {
+  margin: 0;
+  color: #303548;
+  font-size: 13px;
+  font-weight: 650;
+}
+
+.content-total,
+.content-loading-label {
+  color: #9298a6;
+  font-size: 11px;
+}
+
+.content-loading-label {
+  display: inline-block;
+  margin-top: 4px;
+  color: #707ba9;
+}
+
+.content-table-wrapper {
+  width: 100%;
+  overflow-x: auto;
+}
+
+.content-table {
+  width: 100%;
+  min-width: 920px;
+  border-collapse: collapse;
+  text-align: left;
+}
+
+.content-table th {
+  padding: 12px 14px;
+  border-bottom: 1px solid #edf0f4;
+  background: #fafbfc;
+  color: #858b99;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.content-table td {
+  padding: 12px 14px;
+  border-bottom: 1px solid #f0f1f4;
+  color: #596074;
+  font-size: 11px;
+  vertical-align: middle;
+}
+
+.content-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.content-table tbody tr {
+  transition: background 0.15s;
+}
+
+.content-table tbody tr:hover {
+  background: #fafbfe;
+}
+
+.content-column-material {
+  width: 27%;
+  min-width: 220px;
+}
+
+.content-column-actions {
+  width: 175px;
+  min-width: 175px;
+}
+
+.content-title-cell {
+  display: flex;
+  max-width: 340px;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.content-title-cell strong,
+.content-title-cell span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.content-title-cell strong {
+  color: #34384a;
+  font-size: 11px;
+  font-weight: 650;
+}
+
+.content-title-cell span {
+  color: #9a9eaa;
+  font-size: 10px;
+}
+
+.content-type {
+  color: #626b91;
+  font-size: 11px;
+}
+
+.content-muted {
+  color: #858b99 !important;
+}
+
+.content-date {
+  color: #858b99 !important;
+  white-space: nowrap;
+}
+
+.content-status {
+  display: inline-flex;
+  align-items: center;
+  padding: 5px 8px;
+  border-radius: 5px;
+  font-size: 9px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.content-status--draft {
+  background: #f0f1f4;
+  color: #697080;
+}
+
+.content-status--review {
+  background: #fff6e8;
+  color: #a66d1d;
+}
+
+.content-status--scheduled {
+  background: #f0edff;
+  color: #7460b2;
+}
+
+.content-status--published {
+  background: #eaf7ef;
+  color: #328052;
+}
+
+.content-status--archived {
+  background: #f1f1f1;
+  color: #858585;
+}
+
+.content-actions {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+}
+
+.content-icon-button {
+  position: relative;
+  display: inline-grid;
+  width: 32px;
+  height: 32px;
+  flex: 0 0 32px;
+  place-items: center;
+  border: 1px solid #e6e8ee;
+  border-radius: 7px;
+  background: #fff;
+  color: #697186;
+  cursor: pointer;
+  transition:
+    background 0.15s,
+    border-color 0.15s,
+    color 0.15s;
+}
+
+.content-icon-button:hover {
+  border-color: #cbd1e7;
+  background: #f3f5fb;
+  color: #4e5d9a;
+}
+
+.content-icon-button svg {
+  width: 15px;
+  height: 15px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.content-icon-button--primary {
+  border-color: #dce5df;
+  background: #f2f8f4;
+  color: #3d8358;
+}
+
+.content-icon-button--primary:hover {
+  border-color: #b7d9c2;
+  background: #e6f4ea;
+  color: #286d42;
+}
+
+.content-icon-button--danger {
+  border-color: #eee0e0;
+  background: #fff;
+  color: #a56a6a;
+}
+
+.content-icon-button--danger:hover {
+  border-color: #e8caca;
+  background: #fff3f3;
+  color: #a43e3e;
+}
+
+.content-icon-button:focus-visible,
+.content-button:focus-visible,
+.content-pagination button:focus-visible {
+  outline: 3px solid rgb(112 123 169 / 25%);
+  outline-offset: 2px;
+}
+
+.content-table__message {
+  height: 145px;
+  color: #9298a6 !important;
+  text-align: center;
+}
+
+.content-spinner {
+  display: inline-block;
+  width: 16px;
+  height: 16px;
+  margin-right: 8px;
+  border: 2px solid #e3e6ed;
+  border-top-color: #707ba9;
+  border-radius: 50%;
+  vertical-align: middle;
+  animation: content-spin 0.7s linear infinite;
+}
+
+.content-pagination {
+  display: flex;
+  min-height: 60px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 15px;
+  padding: 12px 18px;
+  border-top: 1px solid #edf0f4;
+  color: #858b99;
+  font-size: 11px;
+}
+
+.content-pagination__controls {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.content-pagination button {
+  min-width: 31px;
+  height: 31px;
+  padding: 0 9px;
+  border: 1px solid #e5e7ed;
+  border-radius: 6px;
+  background: #fff;
+  color: #596074;
+  cursor: pointer;
+  font: inherit;
+  font-size: 10px;
+}
+
+.content-pagination button:hover:not(:disabled) {
+  background: #f5f6fa;
+}
+
+.content-pagination button:disabled {
+  cursor: not-allowed;
+  opacity: 0.4;
+}
+
+.content-pagination button.is-active {
+  border-color: #30364a;
+  background: #30364a;
+  color: #fff;
+}
+
+.content-pagination__dots {
+  padding: 0 3px;
+  color: #a1a5b0;
+}
+
+.content-message-enter-active,
+.content-message-leave-active {
+  transition:
+    opacity 0.15s,
+    transform 0.15s;
+}
+
+.content-message-enter-from,
+.content-message-leave-to {
+  transform: translateY(-4px);
+  opacity: 0;
+}
+
+@keyframes content-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (max-width: 900px) {
+  .content-toolbar {
+    flex-wrap: wrap;
+  }
+
+  .content-search {
+    flex-basis: 100%;
+  }
+
+  .content-filter {
+    flex: 1;
+  }
+}
+
+@media (max-width: 600px) {
+  .content-page__header {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .content-page__header h1 {
+    font-size: 20px;
+  }
+
+  .content-page__header > button {
+    width: 100%;
+  }
+
+  .content-toolbar {
+    padding: 11px;
+  }
+
+  .content-filter {
+    min-width: 0;
+    flex-basis: 100%;
+  }
+
+  .content-pagination {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .content-pagination__controls {
+    max-width: 100%;
+    flex-wrap: wrap;
+  }
+}
+</style>

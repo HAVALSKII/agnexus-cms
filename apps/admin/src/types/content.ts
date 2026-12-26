@@ -45,6 +45,7 @@ export interface ContentItem {
   scheduledAt: string | null;
   createdAt: string;
   updatedAt: string;
+  body: Record<string, unknown>;
 }
 
 export interface ContentPagination {
@@ -69,3 +70,24 @@ export interface ContentQuery {
 
 export type ContentLifecycleAction =
   "submit-review" | "return-to-draft" | "publish" | "unpublish" | "archive";
+
+export interface CreateContentPayload {
+  type: ContentType;
+  title: string;
+  slug: string;
+  excerpt?: string;
+  body: Record<string, unknown>;
+  categoryId?: string;
+  articleDetails?: {
+    contentGoal?: string;
+    targetAudience?: string;
+    keyTakeaway?: string;
+  };
+  newsDetails?: {
+    eventDate?: string;
+    sourceSummary?: string;
+    practicalImpact?: string;
+  };
+}
+
+export type UpdateContentPayload = Partial<Omit<CreateContentPayload, "type">>;
