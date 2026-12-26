@@ -11,6 +11,7 @@ import { CategoriesModule } from './categories/categories.module';
 import { TagsModule } from './tags/tags.module';
 import { MediaModule } from './media/media.module';
 import { UsersModule } from './users/users.module';
+import { RolesModule } from './roles/roles.module';
 
 @Module({
   imports: [
@@ -21,6 +22,7 @@ import { UsersModule } from './users/users.module';
     TagsModule,
     MediaModule,
     UsersModule,
+    RolesModule,
     ThrottlerModule.forRoot([
       {
         name: 'default',
