@@ -1,10 +1,16 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from "vue";
+import ContentActionConfirmModal from "../components/content/ContentActionConfirmModal.vue";
 import ContentFormModal from "../components/content/ContentFormModal.vue";
 import { contentService } from "../services/content.service";
 import { ApiRequestError } from "../services/api";
 import { useAuthStore } from "../stores/auth.store";
-import type { ContentItem, ContentStatus, ContentType } from "../types/content";
+import type {
+  ContentItem,
+  ContentStatus,
+  ContentType,
+  ContentLifecycleAction,
+} from "../types/content";
 
 const authStore = useAuthStore();
 
@@ -24,6 +30,62 @@ const totalPages = ref(0);
 
 const showForm = ref(false);
 const editingContentId = ref<string | null>(null);
+
+const pendingAction = ref<{
+  item: ContentItem;
+  action: ContentLifecycleAction;
+} | null>(null);
+
+const actionConfirmOpen = ref(false);
+const actionConfirmLoading = ref(false);
+
+const actionConfirmConfig = computed(() => {
+  if (!pendingAction.value) {
+    return {
+      title: "",
+      description: "",
+      confirmLabel: "Подтвердить",
+      variant: "default" as const,
+    };
+  }
+
+  switch (pendingAction.value.action) {
+    case "restore":
+      return {
+        title: "Восстановить материал?",
+        description:
+          "Материал будет возвращён в черновики. После восстановления его можно будет редактировать и повторно опубликовать.",
+        confirmLabel: "Восстановить",
+        variant: "default" as const,
+      };
+
+    case "archive":
+      return {
+        title: "Переместить в архив?",
+        description:
+          "Материал будет снят с публикации и перемещён в архив. Его можно будет восстановить позднее.",
+        confirmLabel: "Переместить в архив",
+        variant: "danger" as const,
+      };
+
+    case "unpublish":
+      return {
+        title: "Снять с публикации?",
+        description:
+          "Материал перестанет отображаться на публичной стороне сайта и вернётся в черновики.",
+        confirmLabel: "Снять с публикации",
+        variant: "danger" as const,
+      };
+
+    default:
+      return {
+        title: "",
+        description: "",
+        confirmLabel: "Подтвердить",
+        variant: "default" as const,
+      };
+  }
+});
 
 let searchTimeout: ReturnType<typeof setTimeout> | undefined;
 let successTimeout: ReturnType<typeof setTimeout> | undefined;
@@ -156,27 +218,17 @@ function resetFilters() {
   page.value = 1;
 }
 
-async function runLifecycleAction(
+function closeActionConfirm(): void {
+  if (actionConfirmLoading.value) return;
+
+  actionConfirmOpen.value = false;
+  pendingAction.value = null;
+}
+
+async function executeLifecycleAction(
   item: ContentItem,
-  action:
-    "submit-review" | "return-to-draft" | "publish" | "unpublish" | "archive",
-) {
-  const actionLabels = {
-    "submit-review": "отправить материал на проверку",
-    "return-to-draft": "вернуть материал в черновики",
-    publish: "опубликовать материал",
-    unpublish: "снять материал с публикации",
-    archive: "переместить материал в архив",
-  };
-
-  if (action === "archive" || action === "unpublish") {
-    const confirmed = window.confirm(
-      `Вы действительно хотите ${actionLabels[action]} «${item.title}»?`,
-    );
-
-    if (!confirmed) return;
-  }
-
+  action: ContentLifecycleAction,
+): Promise<void> {
   errorMessage.value = "";
 
   try {
@@ -184,31 +236,74 @@ async function runLifecycleAction(
       case "submit-review":
         await contentService.submitReview(item.id);
         break;
+
       case "return-to-draft":
         await contentService.returnToDraft(item.id);
         break;
+
       case "publish":
         await contentService.publish(item.id);
         break;
+
       case "unpublish":
         await contentService.unpublish(item.id);
         break;
+
       case "archive":
         await contentService.archive(item.id);
         break;
+
+      case "restore":
+        await contentService.restore(item.id);
+        break;
     }
 
-    showSuccess("Статус материала успешно изменён.");
+    showSuccess(
+      action === "restore"
+        ? "Материал восстановлен и возвращён в черновики."
+        : "Статус материала успешно изменён.",
+    );
+
+    actionConfirmOpen.value = false;
+    pendingAction.value = null;
+
     await loadContent();
   } catch (error) {
     errorMessage.value = getErrorMessage(error);
+    actionConfirmOpen.value = false;
+    pendingAction.value = null;
+  } finally {
+    actionConfirmLoading.value = false;
   }
+}
+
+function runLifecycleAction(
+  item: ContentItem,
+  action: ContentLifecycleAction,
+): void {
+  if (action === "archive" || action === "unpublish" || action === "restore") {
+    pendingAction.value = { item, action };
+    actionConfirmOpen.value = true;
+    return;
+  }
+
+  void executeLifecycleAction(item, action);
+}
+
+async function confirmLifecycleAction(): Promise<void> {
+  if (!pendingAction.value || actionConfirmLoading.value) return;
+
+  actionConfirmLoading.value = true;
+
+  await executeLifecycleAction(
+    pendingAction.value.item,
+    pendingAction.value.action,
+  );
 }
 
 function canRunAction(
   item: ContentItem,
-  action:
-    "submit-review" | "return-to-draft" | "publish" | "unpublish" | "archive",
+  action: ContentLifecycleAction,
 ): boolean {
   switch (action) {
     case "submit-review":
@@ -232,6 +327,9 @@ function canRunAction(
         canPublishContent.value &&
         ["DRAFT", "REVIEW", "PUBLISHED"].includes(item.status)
       );
+
+    case "restore":
+      return canPublishContent.value && item.status === "ARCHIVED";
   }
 }
 
@@ -528,6 +626,19 @@ onUnmounted(() => {
                       <path d="M4 7h16v13H4zM3 4h18v3H3zM9 11h6" />
                     </svg>
                   </button>
+                  <button
+                    v-if="canRunAction(item, 'restore')"
+                    type="button"
+                    class="content-icon-button"
+                    title="Восстановить из архива"
+                    aria-label="Восстановить из архива"
+                    @click="runLifecycleAction(item, 'restore')"
+                  >
+                    <svg viewBox="0 0 24 24" aria-hidden="true">
+                      <path d="M3 12a9 9 0 1 0 2.64-6.36L3 8" />
+                      <path d="M3 3v5h5M12 8v4l3 2" />
+                    </svg>
+                  </button>
                 </div>
               </td>
             </tr>
@@ -585,6 +696,18 @@ onUnmounted(() => {
       v-model="showForm"
       :content-id="editingContentId"
       @saved="handleFormSaved"
+    />
+
+    <ContentActionConfirmModal
+      v-model="actionConfirmOpen"
+      :title="actionConfirmConfig.title"
+      :description="actionConfirmConfig.description"
+      :item-title="pendingAction?.item.title ?? ''"
+      :confirm-label="actionConfirmConfig.confirmLabel"
+      :variant="actionConfirmConfig.variant"
+      :loading="actionConfirmLoading"
+      @update:model-value="(value) => !value && closeActionConfirm()"
+      @confirm="confirmLifecycleAction"
     />
   </section>
 </template>

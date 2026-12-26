@@ -116,4 +116,13 @@ export class ContentController {
   ) {
     return this.contentLifecycleService.archive(id, user.id);
   }
+
+  @Post(':id/restore')
+  @RequirePermissions('content.publish')
+  restore(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.contentLifecycleService.restore(id, user.id);
+  }
 }

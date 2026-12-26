@@ -69,7 +69,12 @@ export interface ContentQuery {
 }
 
 export type ContentLifecycleAction =
-  "submit-review" | "return-to-draft" | "publish" | "unpublish" | "archive";
+  | "submit-review"
+  | "return-to-draft"
+  | "publish"
+  | "unpublish"
+  | "archive"
+  | "restore";
 
 export interface CreateContentPayload {
   type: ContentType;

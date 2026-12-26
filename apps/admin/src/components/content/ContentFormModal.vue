@@ -3,6 +3,7 @@ import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 import { ApiRequestError } from "../../services/api";
 import { contentService } from "../../services/content.service";
 import ContentEditor from "./ContentEditor.vue";
+import { lockBodyScroll, unlockBodyScroll } from "../../utils/body-scroll-lock";
 import type {
   ContentItem,
   ContentType,
@@ -303,14 +304,26 @@ watch(
   },
 );
 
+let bodyScrollLocked = false;
+
+function syncBodyScrollLock(opened: boolean): void {
+  if (opened && !bodyScrollLocked) {
+    lockBodyScroll();
+    bodyScrollLocked = true;
+  } else if (!opened && bodyScrollLocked) {
+    unlockBodyScroll();
+    bodyScrollLocked = false;
+  }
+}
+
 watch(
   () => props.modelValue,
   (opened) => {
+    syncBodyScrollLock(opened);
+
     if (opened) {
-      document.body.style.overflow = "hidden";
       window.addEventListener("keydown", handleKeydown);
     } else {
-      document.body.style.overflow = "";
       window.removeEventListener("keydown", handleKeydown);
     }
   },
@@ -318,14 +331,14 @@ watch(
 
 onMounted(() => {
   if (props.modelValue) {
-    document.body.style.overflow = "hidden";
+    syncBodyScrollLock(true);
     window.addEventListener("keydown", handleKeydown);
     void loadContent();
   }
 });
 
 onUnmounted(() => {
-  document.body.style.overflow = "";
+  syncBodyScrollLock(false);
   window.removeEventListener("keydown", handleKeydown);
 });
 </script>

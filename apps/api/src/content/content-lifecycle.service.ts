@@ -65,6 +65,15 @@ export class ContentLifecycleService {
     });
   }
 
+  async restore(id: string, actorId: string) {
+    return this.transition(id, actorId, {
+      allowedStatuses: [ContentStatus.ARCHIVED],
+      newStatus: ContentStatus.DRAFT,
+      action: 'content.restored',
+      publishedAt: null,
+    });
+  }
+
   private async transition(
     id: string,
     actorId: string,
@@ -98,10 +107,6 @@ export class ContentLifecycleService {
           ? { publishedAt: options.publishedAt }
           : {}),
       };
-
-      if (options.publishedAt !== undefined) {
-        data.publishedAt = options.publishedAt;
-      }
 
       const result = await tx.content.updateMany({
         where: {

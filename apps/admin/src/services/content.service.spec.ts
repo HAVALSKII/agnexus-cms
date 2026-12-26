@@ -85,4 +85,17 @@ describe("contentService", () => {
       },
     );
   });
+  it("restores archived content with POST and CSRF protection", async () => {
+    mockedApiRequest.mockResolvedValueOnce({});
+
+    await contentService.restore("content-id");
+
+    expect(mockedApiRequest).toHaveBeenCalledWith(
+      "/content/content-id/restore",
+      {
+        method: "POST",
+        csrf: true,
+      },
+    );
+  });
 });

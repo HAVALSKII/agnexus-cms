@@ -66,6 +66,9 @@ export const contentService = {
   archive(id: string): Promise<ContentItem> {
     return this.runLifecycleAction(id, "archive");
   },
+  restore(id: string): Promise<ContentItem> {
+    return this.runLifecycleAction(id, "restore");
+  },
 
   runLifecycleAction(
     id: string,

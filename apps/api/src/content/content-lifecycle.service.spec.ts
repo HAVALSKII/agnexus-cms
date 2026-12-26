@@ -209,6 +209,64 @@ describe('ContentLifecycleService', () => {
     });
   });
 
+  describe('restore', () => {
+    it('restores ARCHIVED content to DRAFT and clears publishedAt', async () => {
+      tx.content.findFirst
+        .mockReset()
+        .mockResolvedValueOnce({
+          id: contentId,
+          status: ContentStatus.ARCHIVED,
+        })
+        .mockResolvedValueOnce({
+          id: contentId,
+          status: ContentStatus.DRAFT,
+        });
+
+      const result = await service.restore(contentId, actorId);
+
+      expect(result.status).toBe(ContentStatus.DRAFT);
+
+      expect(tx.content.updateMany).toHaveBeenCalledWith({
+        where: {
+          id: contentId,
+          deletedAt: null,
+          status: ContentStatus.ARCHIVED,
+        },
+        data: {
+          status: ContentStatus.DRAFT,
+          publishedAt: null,
+        },
+      });
+
+      expect(tx.auditLog.create).toHaveBeenCalledWith({
+        data: {
+          actorId,
+          action: 'content.restored',
+          entityType: 'CONTENT',
+          entityId: contentId,
+          changes: {
+            from: ContentStatus.ARCHIVED,
+            to: ContentStatus.DRAFT,
+          },
+        },
+      });
+    });
+
+    it('does not restore content that is not archived', async () => {
+      tx.content.findFirst.mockReset().mockResolvedValueOnce({
+        id: contentId,
+        status: ContentStatus.PUBLISHED,
+      });
+
+      await expect(service.restore(contentId, actorId)).rejects.toThrow(
+        ConflictException,
+      );
+
+      expect(tx.content.updateMany).not.toHaveBeenCalled();
+      expect(tx.auditLog.create).not.toHaveBeenCalled();
+    });
+  });
+
   describe('transition errors', () => {
     it('throws NotFoundException when content does not exist', async () => {
       tx.content.findFirst.mockReset().mockResolvedValueOnce(null);
