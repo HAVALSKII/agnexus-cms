@@ -9,6 +9,7 @@ import CategoriesPage from "../pages/CategoriesPage.vue";
 import TagsPage from "../pages/TagsPage.vue";
 import MediaPage from "../pages/MediaPage.vue";
 import SettingsPage from "../pages/SettingsPage.vue";
+import ContentPreviewPage from "../pages/ContentPreviewPage.vue";
 
 import { useAuthStore } from "../stores/auth.store";
 
@@ -42,6 +43,12 @@ const router = createRouter({
           name: "content",
           component: ContentPage,
           meta: { title: "Контент" },
+        },
+        {
+          path: "content/:id/preview",
+          name: "content-preview",
+          component: ContentPreviewPage,
+          meta: { title: "Просмотр материала" },
         },
         {
           path: "categories",
