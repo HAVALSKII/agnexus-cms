@@ -1,13 +1,30 @@
 <script setup lang="ts">
+import { computed } from "vue";
 import { RouterLink } from "vue-router";
 
-const navigation = [
-  { label: "Обзор", path: "/", icon: "◫" },
-  { label: "Контент", path: "/content", icon: "▤" },
-  { label: "Категории", path: "/categories", icon: "▦" },
-  { label: "Теги", path: "/tags", icon: "#" },
-  { label: "Медиафайлы", path: "/media", icon: "▧" },
-];
+import { useAuthStore } from "../../stores/auth.store";
+
+const authStore = useAuthStore();
+
+const navigation = computed(() => {
+  const items = [
+    { label: "Обзор", path: "/", icon: "◫" },
+    { label: "Контент", path: "/content", icon: "▤" },
+    { label: "Категории", path: "/categories", icon: "▦" },
+    { label: "Теги", path: "/tags", icon: "#" },
+    { label: "Медиафайлы", path: "/media", icon: "▧" },
+  ];
+
+  if (authStore.hasPermission("settings.read")) {
+    items.push({
+      label: "Настройки",
+      path: "/settings",
+      icon: "⚙",
+    });
+  }
+
+  return items;
+});
 </script>
 
 <template>
