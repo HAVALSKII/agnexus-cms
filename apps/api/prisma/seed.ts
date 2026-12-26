@@ -88,11 +88,6 @@ const systemSettings = [
     isPublic: true,
   },
   {
-    key: 'content.default_reading_speed',
-    value: 200,
-    isPublic: false,
-  },
-  {
     key: 'media.max_upload_size_mb',
     value: 10,
     isPublic: false,

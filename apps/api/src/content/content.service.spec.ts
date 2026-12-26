@@ -95,6 +95,7 @@ describe('ContentService', () => {
             title: 'Test article',
             slug: 'test-article',
             authorId: 'author-id',
+            readingTime: null,
           }),
         }),
       );
@@ -110,6 +111,41 @@ describe('ContentService', () => {
       );
 
       expect(tx.$queryRaw).not.toHaveBeenCalled();
+    });
+
+    it('calculates reading time when creating content', async () => {
+      const dto: CreateContentDto = {
+        type: ContentType.ARTICLE,
+        title: 'Test article',
+        slug: 'test-article',
+        body: {
+          type: 'doc',
+          content: [
+            {
+              type: 'paragraph',
+              content: [
+                {
+                  type: 'text',
+                  text: 'This article contains five words.',
+                },
+              ],
+            },
+          ],
+        },
+      };
+
+      tx.content.create.mockResolvedValue({ id: 'content-id' });
+      tx.auditLog.create.mockResolvedValue({});
+
+      await service.create(dto, 'author-id');
+
+      expect(tx.content.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            readingTime: 1,
+          }),
+        }),
+      );
     });
 
     it('rejects news details for an article', async () => {
@@ -303,6 +339,10 @@ describe('ContentService', () => {
         }),
       );
 
+      expect(tx.content.update.mock.calls[0][0].data).not.toHaveProperty(
+        'readingTime',
+      );
+
       expect(tx.auditLog.create).toHaveBeenCalledWith(
         expect.objectContaining({
           data: expect.objectContaining({
@@ -314,6 +354,75 @@ describe('ContentService', () => {
       );
 
       expect(tx.$queryRaw).not.toHaveBeenCalled();
+    });
+
+    it('recalculates reading time when body is updated', async () => {
+      prisma.content.findFirst.mockResolvedValue({
+        id: 'content-id',
+        type: ContentType.ARTICLE,
+      });
+
+      const body = {
+        type: 'doc',
+        content: [
+          {
+            type: 'paragraph',
+            content: [
+              {
+                type: 'text',
+                text: Array(201).fill('word').join(' '),
+              },
+            ],
+          },
+        ],
+      };
+
+      tx.content.update.mockResolvedValue({
+        id: 'content-id',
+        readingTime: 2,
+      });
+      tx.auditLog.create.mockResolvedValue({});
+
+      await service.update('content-id', { body }, 'editor-id');
+
+      expect(tx.content.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { id: 'content-id' },
+          data: expect.objectContaining({
+            body,
+            readingTime: 2,
+          }),
+        }),
+      );
+    });
+
+    it('sets reading time to null when updated body contains no text', async () => {
+      prisma.content.findFirst.mockResolvedValue({
+        id: 'content-id',
+        type: ContentType.ARTICLE,
+      });
+
+      const body = {
+        type: 'doc',
+        content: [],
+      };
+
+      tx.content.update.mockResolvedValue({
+        id: 'content-id',
+        readingTime: null,
+      });
+      tx.auditLog.create.mockResolvedValue({});
+
+      await service.update('content-id', { body }, 'editor-id');
+
+      expect(tx.content.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            body,
+            readingTime: null,
+          }),
+        }),
+      );
     });
 
     it('locks media when updating the cover image', async () => {

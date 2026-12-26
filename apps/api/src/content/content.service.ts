@@ -15,6 +15,7 @@ import {
   CONTENT_AUDIT_ACTIONS,
   CONTENT_AUDIT_ENTITY,
 } from './content.constants';
+import { calculateReadingTime } from './content-reading-time';
 
 @Injectable()
 export class ContentService {
@@ -61,7 +62,7 @@ export class ContentService {
             ogDescription: dto.ogDescription,
             robotsIndex: dto.robotsIndex ?? true,
             robotsFollow: dto.robotsFollow ?? true,
-            readingTime: dto.readingTime,
+            readingTime: calculateReadingTime(dto.body),
             ...(dto.type === ContentType.ARTICLE && {
               articleDetails: {
                 create: dto.articleDetails ?? {},
@@ -207,6 +208,7 @@ export class ContentService {
             ...fields,
             ...(body !== undefined && {
               body: body as Prisma.InputJsonValue,
+              readingTime: calculateReadingTime(body),
             }),
             ...(articleDetails && {
               articleDetails: {

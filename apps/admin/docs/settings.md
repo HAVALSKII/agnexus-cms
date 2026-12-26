@@ -33,7 +33,6 @@ Known settings use human-readable labels and descriptions.
 
 - `site.name` — text input.
 - `site.default_locale` — text input.
-- `content.default_reading_speed` — positive integer input, words per minute.
 - `media.max_upload_size_mb` — positive integer input, megabytes.
 
 Unknown settings use the generic JSON editor.

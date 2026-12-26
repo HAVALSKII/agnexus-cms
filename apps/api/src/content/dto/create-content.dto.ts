@@ -1,12 +1,10 @@
 import {
   IsEnum,
-  IsInt,
   IsObject,
   IsOptional,
   IsString,
   IsUUID,
   MaxLength,
-  Min,
   Matches,
   ValidateNested,
 } from 'class-validator';
@@ -101,11 +99,6 @@ export class CreateContentDto {
 
   @IsOptional()
   robotsFollow?: boolean;
-
-  @IsOptional()
-  @IsInt()
-  @Min(1)
-  readingTime?: number;
 
   @IsOptional()
   @ValidateNested()

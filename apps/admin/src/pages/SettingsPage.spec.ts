@@ -98,39 +98,6 @@ describe("SettingsPage", () => {
     expect(wrapper.text()).toContain("успешно обновлена");
   });
 
-  it("saves a numeric value as a number", async () => {
-    const numericSetting: SystemSetting = {
-      ...settingFixture,
-      key: "content.default_reading_speed",
-      value: 200,
-    };
-
-    mockedSettingsService.getAll.mockResolvedValueOnce([numericSetting]);
-    mockedSettingsService.update.mockResolvedValueOnce({
-      ...numericSetting,
-      value: 250,
-    });
-
-    const wrapper = mountPage();
-
-    await flushPromises();
-
-    const input = wrapper.get(".setting-card__input");
-    expect((input.element as HTMLInputElement).value).toBe("200");
-
-    await input.setValue("250");
-    await wrapper.get(".setting-card__button--primary").trigger("click");
-
-    await flushPromises();
-
-    expect(mockedSettingsService.update).toHaveBeenCalledWith(
-      "content.default_reading_speed",
-      {
-        value: 250,
-      },
-    );
-  });
-
   it("does not save an invalid numeric value", async () => {
     const numericSetting: SystemSetting = {
       ...settingFixture,

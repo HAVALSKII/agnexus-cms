@@ -1,12 +1,10 @@
 import {
-  IsInt,
   IsObject,
   IsOptional,
   IsString,
   IsUUID,
   Matches,
   MaxLength,
-  Min,
 } from 'class-validator';
 
 import { ArticleDetailsDto, NewsDetailsDto } from './create-content.dto';
@@ -69,11 +67,6 @@ export class UpdateContentDto {
 
   @IsOptional()
   robotsFollow?: boolean;
-
-  @IsOptional()
-  @IsInt()
-  @Min(1)
-  readingTime?: number;
 
   @IsOptional()
   articleDetails?: ArticleDetailsDto;

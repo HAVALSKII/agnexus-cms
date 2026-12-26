@@ -26,13 +26,6 @@ const metadata: Record<string, SettingMetadata> = {
       "Основной язык сайта. Например, ru — русский, en — английский.",
     kind: "text",
   },
-  "content.default_reading_speed": {
-    title: "Скорость чтения",
-    description:
-      "Количество слов в минуту для расчёта примерного времени чтения статьи.",
-    kind: "number",
-    unit: "слов/мин",
-  },
   "media.max_upload_size_mb": {
     title: "Максимальный размер файла",
     description: "Максимальный размер одного загружаемого файла.",
