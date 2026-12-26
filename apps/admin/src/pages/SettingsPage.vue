@@ -33,6 +33,36 @@ const filteredSettings = computed(() => {
   );
 });
 
+const settingGroups = computed(() => {
+  const groups = [
+    { title: "Основные настройки сайта", prefix: "site." },
+    { title: "Настройки контента", prefix: "content." },
+    { title: "Настройки медиафайлов", prefix: "media." },
+  ];
+
+  const result = groups.map((group) => ({
+    title: group.title,
+    settings: filteredSettings.value.filter((setting) =>
+      setting.key.startsWith(group.prefix),
+    ),
+  }));
+
+  const knownKeys = groups.map((group) => group.prefix);
+
+  const otherSettings = filteredSettings.value.filter(
+    (setting) => !knownKeys.some((prefix) => setting.key.startsWith(prefix)),
+  );
+
+  if (otherSettings.length > 0) {
+    result.push({
+      title: "Другие настройки",
+      settings: otherSettings,
+    });
+  }
+
+  return result.filter((group) => group.settings.length > 0);
+});
+
 function getErrorMessage(error: unknown): string {
   if (error instanceof ApiRequestError) {
     if (error.status === 403) {
@@ -201,15 +231,27 @@ onMounted(() => {
         }}
       </div>
 
-      <div v-else class="settings-page__list">
-        <SettingCard
-          v-for="setting in filteredSettings"
-          :key="setting.id"
-          :setting="setting"
-          :can-edit="canManage"
-          :saving="savingKey === setting.key"
-          @save="saveSetting(setting, $event)"
-        />
+      <div v-else class="settings-page__groups">
+        <section
+          v-for="group in settingGroups"
+          :key="group.title"
+          class="settings-page__group"
+        >
+          <h2 class="settings-page__group-title">
+            {{ group.title }}
+          </h2>
+
+          <div class="settings-page__list">
+            <SettingCard
+              v-for="setting in group.settings"
+              :key="setting.id"
+              :setting="setting"
+              :can-edit="canManage"
+              :saving="savingKey === setting.key"
+              @save="saveSetting(setting, $event)"
+            />
+          </div>
+        </section>
       </div>
 
       <p v-if="!canManage" class="settings-page__permission-note">
@@ -330,10 +372,29 @@ onMounted(() => {
   font-size: 10px;
 }
 
+.settings-page__groups {
+  display: flex;
+  flex-direction: column;
+  gap: 26px;
+}
+
+.settings-page__group {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.settings-page__group-title {
+  margin: 0;
+  color: #454b5c;
+  font-size: 14px;
+  font-weight: 650;
+}
+
 .settings-page__list {
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 12px;
 }
 
 .settings-page__state {

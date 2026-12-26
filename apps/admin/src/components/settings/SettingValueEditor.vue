@@ -11,7 +11,7 @@ const emit = defineEmits<{
 }>();
 
 const lineCount = computed(() =>
-  Math.max(5, Math.min(20, props.modelValue.split("\n").length + 1)),
+  Math.max(4, Math.min(8, props.modelValue.split("\n").length + 1)),
 );
 </script>
 
@@ -29,7 +29,7 @@ const lineCount = computed(() =>
     />
 
     <span class="setting-editor__hint">
-      Допускается любое корректное JSON-значение, включая null.
+      Введите корректное JSON-значение.
     </span>
   </div>
 </template>
@@ -38,14 +38,15 @@ const lineCount = computed(() =>
 .setting-editor {
   display: flex;
   flex-direction: column;
-  gap: 7px;
+  gap: 6px;
 }
 
 .setting-editor textarea {
   width: 100%;
-  min-height: 120px;
+  min-height: 88px;
+  max-height: 160px;
   resize: vertical;
-  padding: 12px;
+  padding: 10px 11px;
   border: 1px solid #e2e5ec;
   border-radius: 7px;
   outline: none;
@@ -53,7 +54,7 @@ const lineCount = computed(() =>
   color: #34384a;
   font-family: Consolas, "Courier New", monospace;
   font-size: 12px;
-  line-height: 1.6;
+  line-height: 1.5;
   tab-size: 2;
 }
 

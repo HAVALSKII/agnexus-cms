@@ -54,13 +54,13 @@ describe("SettingsPage", () => {
     mockedSettingsService.getAll.mockResolvedValue([settingFixture]);
   });
 
-  it("loads and displays settings", async () => {
+  it("loads and displays settings with a human-readable title", async () => {
     const wrapper = mountPage();
 
     await flushPromises();
 
     expect(mockedSettingsService.getAll).toHaveBeenCalledOnce();
-    expect(wrapper.text()).toContain("site.name");
+    expect(wrapper.text()).toContain("Название сайта");
     expect(wrapper.text()).toContain("AG NEXUS");
   });
 
@@ -76,7 +76,7 @@ describe("SettingsPage", () => {
     );
   });
 
-  it("saves a changed JSON value", async () => {
+  it("saves a changed text value as a string", async () => {
     const wrapper = mountPage();
 
     mockedSettingsService.update.mockResolvedValue({
@@ -86,10 +86,7 @@ describe("SettingsPage", () => {
 
     await flushPromises();
 
-    await wrapper
-      .get('textarea[aria-label="JSON-значение настройки"]')
-      .setValue('"New name"');
-
+    await wrapper.get(".setting-card__input").setValue("New name");
     await wrapper.get(".setting-card__button--primary").trigger("click");
 
     await flushPromises();
@@ -101,7 +98,70 @@ describe("SettingsPage", () => {
     expect(wrapper.text()).toContain("успешно обновлена");
   });
 
-  it("does not submit invalid JSON", async () => {
+  it("saves a numeric value as a number", async () => {
+    const numericSetting: SystemSetting = {
+      ...settingFixture,
+      key: "content.default_reading_speed",
+      value: 200,
+    };
+
+    mockedSettingsService.getAll.mockResolvedValueOnce([numericSetting]);
+    mockedSettingsService.update.mockResolvedValueOnce({
+      ...numericSetting,
+      value: 250,
+    });
+
+    const wrapper = mountPage();
+
+    await flushPromises();
+
+    const input = wrapper.get(".setting-card__input");
+    expect((input.element as HTMLInputElement).value).toBe("200");
+
+    await input.setValue("250");
+    await wrapper.get(".setting-card__button--primary").trigger("click");
+
+    await flushPromises();
+
+    expect(mockedSettingsService.update).toHaveBeenCalledWith(
+      "content.default_reading_speed",
+      {
+        value: 250,
+      },
+    );
+  });
+
+  it("does not save an invalid numeric value", async () => {
+    const numericSetting: SystemSetting = {
+      ...settingFixture,
+      key: "media.max_upload_size_mb",
+      value: 10,
+    };
+
+    mockedSettingsService.getAll.mockResolvedValueOnce([numericSetting]);
+
+    const wrapper = mountPage();
+
+    await flushPromises();
+
+    await wrapper.get(".setting-card__input").setValue("0");
+    await wrapper.get(".setting-card__button--primary").trigger("click");
+
+    expect(mockedSettingsService.update).not.toHaveBeenCalled();
+    expect(wrapper.text()).toContain("целое число больше нуля");
+  });
+
+  it("does not submit invalid JSON for an unknown setting", async () => {
+    const customSetting: SystemSetting = {
+      ...settingFixture,
+      key: "custom.setting",
+      value: {
+        enabled: true,
+      },
+    };
+
+    mockedSettingsService.getAll.mockResolvedValueOnce([customSetting]);
+
     const wrapper = mountPage();
 
     await flushPromises();

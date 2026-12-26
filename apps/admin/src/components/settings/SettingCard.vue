@@ -5,6 +5,42 @@ import SettingValueEditor from "./SettingValueEditor.vue";
 
 import type { SystemSetting, UpdateSettingPayload } from "../../types/settings";
 
+type SettingKind = "text" | "number" | "json";
+
+interface SettingMetadata {
+  title: string;
+  description: string;
+  kind: SettingKind;
+  unit?: string;
+}
+
+const metadata: Record<string, SettingMetadata> = {
+  "site.name": {
+    title: "Название сайта",
+    description: "Название проекта, используемое в интерфейсе сайта.",
+    kind: "text",
+  },
+  "site.default_locale": {
+    title: "Язык по умолчанию",
+    description:
+      "Основной язык сайта. Например, ru — русский, en — английский.",
+    kind: "text",
+  },
+  "content.default_reading_speed": {
+    title: "Скорость чтения",
+    description:
+      "Количество слов в минуту для расчёта примерного времени чтения статьи.",
+    kind: "number",
+    unit: "слов/мин",
+  },
+  "media.max_upload_size_mb": {
+    title: "Максимальный размер файла",
+    description: "Максимальный размер одного загружаемого файла.",
+    kind: "number",
+    unit: "МБ",
+  },
+};
+
 const props = defineProps<{
   setting: SystemSetting;
   canEdit: boolean;
@@ -15,39 +51,87 @@ const emit = defineEmits<{
   save: [payload: UpdateSettingPayload];
 }>();
 
-function serializeValue(value: unknown): string {
-  const serialized = JSON.stringify(value, null, 2);
+const settingMetadata = computed<SettingMetadata>(() => {
+  return (
+    metadata[props.setting.key] ?? {
+      title: props.setting.key,
+      description: "Пользовательская системная настройка.",
+      kind: "json",
+    }
+  );
+});
 
-  return serialized === undefined ? "null" : serialized;
-}
+const isKnownValueType = computed(() => {
+  if (settingMetadata.value.kind === "text") {
+    return typeof props.setting.value === "string";
+  }
 
-const jsonValue = ref(serializeValue(props.setting.value));
+  if (settingMetadata.value.kind === "number") {
+    return (
+      typeof props.setting.value === "number" &&
+      Number.isFinite(props.setting.value)
+    );
+  }
+
+  return true;
+});
+
+const useJsonEditor = computed(
+  () => settingMetadata.value.kind === "json" || !isKnownValueType.value,
+);
+
+const textValue = ref("");
+const jsonValue = ref("");
 const isPublic = ref(props.setting.isPublic);
 const parseError = ref("");
 
+function serializeValue(value: unknown): string {
+  const serialized = JSON.stringify(value, null, 2);
+  return serialized === undefined ? "null" : serialized;
+}
+
+function syncDraft() {
+  textValue.value =
+    typeof props.setting.value === "string" ||
+    typeof props.setting.value === "number"
+      ? String(props.setting.value)
+      : "";
+
+  jsonValue.value = serializeValue(props.setting.value);
+  isPublic.value = props.setting.isPublic;
+  parseError.value = "";
+}
+
 watch(
   () => props.setting,
-  (setting) => {
-    jsonValue.value = serializeValue(setting.value);
-    isPublic.value = setting.isPublic;
-    parseError.value = "";
-  },
+  () => syncDraft(),
+  { immediate: true },
 );
 
-const valueChanged = computed(
-  () => jsonValue.value !== serializeValue(props.setting.value),
-);
+const valueChanged = computed(() => {
+  if (useJsonEditor.value) {
+    return jsonValue.value !== serializeValue(props.setting.value);
+  }
+
+  return textValue.value !== String(props.setting.value);
+});
 
 const publicChanged = computed(() => isPublic.value !== props.setting.isPublic);
 
 const hasChanges = computed(() => valueChanged.value || publicChanged.value);
 
-const formattedDate = computed(() =>
-  new Intl.DateTimeFormat("ru-RU", {
+const formattedDate = computed(() => {
+  const date = new Date(props.setting.updatedAt);
+
+  if (Number.isNaN(date.getTime())) {
+    return "Неизвестно";
+  }
+
+  return new Intl.DateTimeFormat("ru-RU", {
     dateStyle: "short",
     timeStyle: "short",
-  }).format(new Date(props.setting.updatedAt)),
-);
+  }).format(date);
+});
 
 function save() {
   parseError.value = "";
@@ -55,11 +139,34 @@ function save() {
   const payload: UpdateSettingPayload = {};
 
   if (valueChanged.value) {
-    try {
-      payload.value = JSON.parse(jsonValue.value) as unknown;
-    } catch {
-      parseError.value = "Некорректный JSON. Проверьте синтаксис.";
-      return;
+    if (useJsonEditor.value) {
+      try {
+        payload.value = JSON.parse(jsonValue.value) as unknown;
+      } catch {
+        parseError.value = "Некорректный JSON. Проверьте синтаксис.";
+        return;
+      }
+    } else if (settingMetadata.value.kind === "number") {
+      const numericValue = Number(textValue.value);
+
+      if (
+        textValue.value.trim() === "" ||
+        !Number.isFinite(numericValue) ||
+        !Number.isInteger(numericValue) ||
+        numericValue < 1
+      ) {
+        parseError.value = "Укажите целое число больше нуля.";
+        return;
+      }
+
+      payload.value = numericValue;
+    } else {
+      if (!textValue.value.trim()) {
+        parseError.value = "Поле не должно быть пустым.";
+        return;
+      }
+
+      payload.value = textValue.value;
     }
   }
 
@@ -73,18 +180,16 @@ function save() {
 }
 
 function reset() {
-  jsonValue.value = serializeValue(props.setting.value);
-  isPublic.value = props.setting.isPublic;
-  parseError.value = "";
+  syncDraft();
 }
 </script>
 
 <template>
   <article class="setting-card">
     <header class="setting-card__header">
-      <div>
-        <h2>{{ setting.key }}</h2>
-        <span class="setting-card__id">ID: {{ setting.id }}</span>
+      <div class="setting-card__title">
+        <h2>{{ settingMetadata.title }}</h2>
+        <p>{{ settingMetadata.description }}</p>
       </div>
 
       <span
@@ -93,18 +198,60 @@ function reset() {
           'setting-card__visibility--public': setting.isPublic,
         }"
       >
-        {{ setting.isPublic ? "Публичная метка" : "Приватная метка" }}
+        {{ setting.isPublic ? "Публичная" : "Приватная" }}
       </span>
     </header>
 
     <div class="setting-card__body">
-      <label class="setting-card__label">Значение (JSON)</label>
+      <label class="setting-card__label" :for="`setting-${setting.id}`">
+        Значение
+      </label>
 
-      <SettingValueEditor v-model="jsonValue" :disabled="!canEdit || saving" />
+      <div
+        v-if="!useJsonEditor && settingMetadata.kind === 'text'"
+        class="setting-card__input-wrap"
+      >
+        <input
+          :id="`setting-${setting.id}`"
+          v-model="textValue"
+          type="text"
+          :disabled="!canEdit || saving"
+          class="setting-card__input"
+        />
+      </div>
+
+      <div
+        v-else-if="!useJsonEditor && settingMetadata.kind === 'number'"
+        class="setting-card__input-row"
+      >
+        <input
+          :id="`setting-${setting.id}`"
+          v-model="textValue"
+          type="text"
+          inputmode="numeric"
+          :disabled="!canEdit || saving"
+          class="setting-card__input"
+        />
+
+        <span class="setting-card__unit">
+          {{ settingMetadata.unit }}
+        </span>
+      </div>
+
+      <SettingValueEditor
+        v-else
+        v-model="jsonValue"
+        :disabled="!canEdit || saving"
+      />
 
       <p v-if="parseError" class="setting-card__error" role="alert">
         {{ parseError }}
       </p>
+
+      <details class="setting-card__technical">
+        <summary>Техническая информация</summary>
+        <code>{{ setting.key }}</code>
+      </details>
 
       <label class="setting-card__toggle">
         <input
@@ -114,10 +261,10 @@ function reset() {
         />
 
         <span>
-          <strong>Отметить как публичную</strong>
+          <strong>Публичная настройка</strong>
           <small>
-            Метаданные для будущего публичного API. Само по себе это не
-            открывает настройку для неавторизованных пользователей.
+            Метаданные для будущего публичного API. Не открывает доступ к
+            настройке для неавторизованных пользователей.
           </small>
         </span>
       </label>
@@ -166,17 +313,22 @@ function reset() {
   border-bottom: 1px solid #edf0f4;
 }
 
-.setting-card__header h2 {
-  margin: 0 0 6px;
+.setting-card__title {
+  min-width: 0;
+}
+
+.setting-card__title h2 {
+  margin: 0;
   color: #303548;
   font-size: 13px;
   font-weight: 650;
-  overflow-wrap: anywhere;
 }
 
-.setting-card__id {
-  color: #a0a5b0;
-  font-size: 10px;
+.setting-card__title p {
+  margin: 6px 0 0;
+  color: #858b99;
+  font-size: 11px;
+  line-height: 1.55;
 }
 
 .setting-card__visibility {
@@ -198,7 +350,7 @@ function reset() {
   display: flex;
   flex-direction: column;
   gap: 12px;
-  padding: 18px 19px;
+  padding: 16px 19px;
 }
 
 .setting-card__label {
@@ -207,10 +359,74 @@ function reset() {
   font-weight: 600;
 }
 
+.setting-card__input-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.setting-card__input-wrap {
+  width: 100%;
+}
+
+.setting-card__input {
+  width: 100%;
+  min-width: 0;
+  height: 39px;
+  padding: 0 11px;
+  border: 1px solid #e2e5ec;
+  border-radius: 7px;
+  outline: none;
+  background: #fafbfc;
+  color: #34384a;
+  font: inherit;
+  font-size: 12px;
+}
+
+.setting-card__input:focus {
+  border-color: #858fca;
+  box-shadow: 0 0 0 3px rgb(112 123 169 / 12%);
+}
+
+.setting-card__input:disabled {
+  cursor: not-allowed;
+  opacity: 0.65;
+}
+
+.setting-card__input-row .setting-card__input {
+  flex: 1;
+}
+
+.setting-card__unit {
+  flex: 0 0 auto;
+  color: #858b99;
+  font-size: 11px;
+}
+
 .setting-card__error {
   margin: 0;
   color: #a63e3e;
   font-size: 11px;
+}
+
+.setting-card__technical {
+  color: #858b99;
+  font-size: 10px;
+}
+
+.setting-card__technical summary {
+  width: fit-content;
+  cursor: pointer;
+}
+
+.setting-card__technical code {
+  display: inline-block;
+  margin-top: 8px;
+  padding: 6px 8px;
+  border-radius: 5px;
+  background: #f4f5f7;
+  color: #626a7d;
+  overflow-wrap: anywhere;
 }
 
 .setting-card__toggle {

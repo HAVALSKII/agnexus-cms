@@ -27,9 +27,18 @@ All requests use the shared API client.
 
 PATCH requests include CSRF protection.
 
-## JSON editor
+## Setting editors
 
-The editor accepts valid JSON values:
+Known settings use human-readable labels and descriptions.
+
+- `site.name` — text input.
+- `site.default_locale` — text input.
+- `content.default_reading_speed` — positive integer input, words per minute.
+- `media.max_upload_size_mb` — positive integer input, megabytes.
+
+Unknown settings use the generic JSON editor.
+
+The JSON editor supports:
 
 - String
 - Number
@@ -38,9 +47,13 @@ The editor accepts valid JSON values:
 - Array
 - Null
 
-Invalid JSON is rejected in the frontend before submitting a request.
+Known numeric settings are validated as positive integers in the UI.
+The backend remains responsible for validating and persisting JSON values.
 
-The editor does not convert JSON values into strings.
+## Technical information
+
+The technical setting key is available in an expandable section.
+Database record IDs are not displayed in the regular interface.
 
 ## Updates
 
