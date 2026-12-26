@@ -13,6 +13,13 @@ vi.mock("../../services/content.service", () => ({
   },
 }));
 
+const ContentEditorStub = {
+  name: "ContentEditor",
+  props: ["modelValue", "disabled"],
+  emits: ["update:modelValue"],
+  template: '<div class="content-editor-stub" />',
+};
+
 describe("ContentFormModal", () => {
   let wrapper: ReturnType<typeof mount>;
 
@@ -20,7 +27,6 @@ describe("ContentFormModal", () => {
     vi.clearAllMocks();
 
     vi.mocked(contentService.create).mockResolvedValue({} as ContentItem);
-
     vi.mocked(contentService.update).mockResolvedValue({} as ContentItem);
   });
 
@@ -29,12 +35,17 @@ describe("ContentFormModal", () => {
     document.body.innerHTML = "";
   });
 
-  function mountCreateForm() {
+  function mountForm(contentId: string | null = null) {
     wrapper = mount(ContentFormModal, {
       attachTo: document.body,
       props: {
         modelValue: true,
-        contentId: null,
+        contentId,
+      },
+      global: {
+        stubs: {
+          ContentEditor: ContentEditorStub,
+        },
       },
     });
 
@@ -76,93 +87,15 @@ describe("ContentFormModal", () => {
     await flushPromises();
   }
 
-  it("отображает форму создания материала", async () => {
-    const wrapper = mountCreateForm();
-
-    await flushPromises();
-
-    expect(document.body.textContent).toContain("Новый материал");
-    expect(document.body.textContent).toContain("Название");
-    expect(document.body.textContent).toContain("Slug");
-    expect(document.body.querySelector("form")).not.toBeNull();
-
-    expect(wrapper.exists()).toBe(true);
-  });
-
-  it("не сохраняет материал без названия", async () => {
-    const wrapper = mountCreateForm();
-
-    await flushPromises();
-    await submitForm();
-
-    expect(document.body.textContent).toContain("Введите название материала.");
-
-    expect(contentService.create).not.toHaveBeenCalled();
-
-    expect(wrapper.emitted("saved")).toBeUndefined();
-  });
-
-  it("не сохраняет материал с некорректным JSON", async () => {
-    mountCreateForm();
-
-    await flushPromises();
-
-    await setValue('input[placeholder="Введите название"]', "Новая статья");
-
-    await setValue('input[placeholder="material-slug"]', "novaya-statya");
-
-    await setValue(".content-form__json", "{ invalid json }");
-
-    await submitForm();
-
-    expect(document.body.textContent).toContain(
-      "Содержимое должно быть корректным JSON-объектом.",
-    );
-
-    expect(contentService.create).not.toHaveBeenCalled();
-  });
-
-  it("создаёт материал с корректными данными", async () => {
-    const wrapper = mountCreateForm();
-
-    await flushPromises();
-
-    await setValue('input[placeholder="Введите название"]', "Новая статья");
-
-    await setValue('input[placeholder="material-slug"]', "novaya-statya");
-
-    await setValue(".content-form__json", '{"blocks":[]}');
-
-    await submitForm();
-
-    expect(contentService.create).toHaveBeenCalledWith(
-      expect.objectContaining({
-        type: "ARTICLE",
-        title: "Новая статья",
-        slug: "novaya-statya",
-        body: {
-          blocks: [],
-        },
-        articleDetails: {},
-      }),
-    );
-
-    expect(wrapper.emitted("saved")).toHaveLength(1);
-
-    expect(wrapper.emitted("update:modelValue")).toContainEqual([false]);
-  });
-
-  it("загружает материал и сохраняет изменения", async () => {
-    const existingContent = {
+  function createExistingContent(body: Record<string, unknown>): ContentItem {
+    return {
       id: "content-123",
       type: "ARTICLE",
       status: "DRAFT",
       slug: "old-slug",
       title: "Старая статья",
       excerpt: null,
-      body: {
-        blocks: [],
-      },
+      body,
       authorId: "user-123",
       categoryId: null,
       author: {
@@ -177,23 +110,114 @@ describe("ContentFormModal", () => {
       scheduledAt: null,
       createdAt: "2026-12-20T08:00:00.000Z",
       updatedAt: "2026-12-20T08:00:00.000Z",
-    } as ContentItem;
+    };
+  }
 
-    vi.mocked(contentService.getOne).mockResolvedValue(existingContent);
-
-    const wrapper = mount(ContentFormModal, {
-      attachTo: document.body,
-      props: {
-        modelValue: true,
-        contentId: "content-123",
-      },
-    });
+  it("отображает форму создания материала и визуальный редактор", async () => {
+    const wrapper = mountForm();
 
     await flushPromises();
 
-    expect(contentService.getOne).toHaveBeenCalledWith("content-123");
+    expect(document.body.textContent).toContain("Новый материал");
+    expect(document.body.textContent).toContain("Название");
+    expect(document.body.textContent).toContain("Slug");
+    expect(document.body.textContent).toContain("Содержимое");
+    expect(document.body.querySelector(".content-editor-stub")).not.toBeNull();
 
-    expect(document.body.textContent).toContain("Редактирование материала");
+    expect(wrapper.exists()).toBe(true);
+  });
+
+  it("не сохраняет материал без названия", async () => {
+    const wrapper = mountForm();
+
+    await flushPromises();
+    await submitForm();
+
+    expect(document.body.textContent).toContain("Введите название материала.");
+    expect(contentService.create).not.toHaveBeenCalled();
+    expect(wrapper.emitted("saved")).toBeUndefined();
+  });
+
+  it("создаёт материал с пустым документом Tiptap", async () => {
+    const wrapper = mountForm();
+
+    await flushPromises();
+
+    await setValue('input[placeholder="Введите название"]', "Новая статья");
+    await setValue('input[placeholder="material-slug"]', "novaya-statya");
+
+    await submitForm();
+
+    expect(contentService.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: "ARTICLE",
+        title: "Новая статья",
+        slug: "novaya-statya",
+        body: {
+          type: "doc",
+          content: [{ type: "paragraph" }],
+        },
+        articleDetails: {},
+      }),
+    );
+
+    expect(wrapper.emitted("saved")).toHaveLength(1);
+    expect(wrapper.emitted("update:modelValue")).toContainEqual([false]);
+  });
+
+  it("передаёт изменённый документ Tiptap при создании", async () => {
+    const wrapper = mountForm();
+
+    await flushPromises();
+
+    const editor = wrapper.findComponent({ name: "ContentEditor" });
+
+    editor.vm.$emit("update:modelValue", {
+      type: "doc",
+      content: [
+        {
+          type: "paragraph",
+          content: [{ type: "text", text: "Текст статьи" }],
+        },
+      ],
+    });
+
+    await setValue('input[placeholder="Введите название"]', "Новая статья");
+    await setValue('input[placeholder="material-slug"]', "novaya-statya");
+
+    await submitForm();
+
+    expect(contentService.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        body: {
+          type: "doc",
+          content: [
+            {
+              type: "paragraph",
+              content: [{ type: "text", text: "Текст статьи" }],
+            },
+          ],
+        },
+      }),
+    );
+  });
+
+  it("не отправляет body при обновлении только метаданных", async () => {
+    vi.mocked(contentService.getOne).mockResolvedValue(
+      createExistingContent({
+        type: "doc",
+        content: [
+          {
+            type: "paragraph",
+            content: [{ type: "text", text: "Существующий текст" }],
+          },
+        ],
+      }),
+    );
+
+    const wrapper = mountForm("content-123");
+
+    await flushPromises();
 
     await setValue(
       'input[placeholder="Введите название"]',
@@ -207,12 +231,80 @@ describe("ContentFormModal", () => {
       expect.objectContaining({
         title: "Обновлённая статья",
         slug: "old-slug",
-        body: {
-          blocks: [],
-        },
       }),
     );
 
+    const payload = vi.mocked(contentService.update).mock.calls[0][1];
+
+    expect(payload).not.toHaveProperty("body");
+    expect(wrapper.emitted("saved")).toHaveLength(1);
+  });
+
+  it("сохраняет изменённый body при редактировании", async () => {
+    vi.mocked(contentService.getOne).mockResolvedValue(
+      createExistingContent({
+        type: "doc",
+        content: [{ type: "paragraph" }],
+      }),
+    );
+
+    const wrapper = mountForm("content-123");
+
+    await flushPromises();
+
+    const updatedBody = {
+      type: "doc",
+      content: [
+        {
+          type: "paragraph",
+          content: [{ type: "text", text: "Новый текст" }],
+        },
+      ],
+    };
+
+    wrapper
+      .findComponent({ name: "ContentEditor" })
+      .vm.$emit("update:modelValue", updatedBody);
+
+    await submitForm();
+
+    expect(contentService.update).toHaveBeenCalledWith(
+      "content-123",
+      expect.objectContaining({
+        body: updatedBody,
+      }),
+    );
+  });
+
+  it("не затирает старый формат body при редактировании метаданных", async () => {
+    const legacyBody = {
+      blocks: [],
+    };
+
+    vi.mocked(contentService.getOne).mockResolvedValue(
+      createExistingContent(legacyBody),
+    );
+
+    const wrapper = mountForm("content-123");
+
+    await flushPromises();
+
+    expect(document.body.textContent).toContain(
+      "старый или неподдерживаемый формат",
+    );
+
+    await setValue(
+      'input[placeholder="Введите название"]',
+      "Обновлённая статья",
+    );
+
+    await submitForm();
+
+    expect(contentService.update).toHaveBeenCalled();
+
+    const payload = vi.mocked(contentService.update).mock.calls[0][1];
+
+    expect(payload).not.toHaveProperty("body");
     expect(wrapper.emitted("saved")).toHaveLength(1);
   });
 });

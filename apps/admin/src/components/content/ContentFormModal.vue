@@ -2,12 +2,20 @@
 import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 import { ApiRequestError } from "../../services/api";
 import { contentService } from "../../services/content.service";
+import ContentEditor from "./ContentEditor.vue";
 import type {
   ContentItem,
   ContentType,
   CreateContentPayload,
   UpdateContentPayload,
 } from "../../types/content";
+
+type TiptapDocument = Record<string, unknown>;
+
+const EMPTY_TIPTAP_DOCUMENT: TiptapDocument = {
+  type: "doc",
+  content: [{ type: "paragraph" }],
+};
 
 const props = defineProps<{
   modelValue: boolean;
@@ -28,7 +36,8 @@ const type = ref<ContentType>("ARTICLE");
 const title = ref("");
 const slug = ref("");
 const excerpt = ref("");
-const bodyText = ref('{\n  "blocks": []\n}');
+const body = ref<TiptapDocument>(structuredClone(EMPTY_TIPTAP_DOCUMENT));
+const bodyChanged = ref(false);
 
 const contentGoal = ref("");
 const targetAudience = ref("");
@@ -87,6 +96,25 @@ function generateSlug(value: string): string {
     .slice(0, 255);
 }
 
+function isTiptapDocument(value: unknown): value is TiptapDocument {
+  if (value === null || typeof value !== "object" || Array.isArray(value)) {
+    return false;
+  }
+
+  const document = value as Record<string, unknown>;
+
+  return document.type === "doc" && Array.isArray(document.content);
+}
+
+function cloneDocument(value: Record<string, unknown>): TiptapDocument {
+  return JSON.parse(JSON.stringify(value)) as TiptapDocument;
+}
+
+function handleBodyUpdate(value: TiptapDocument): void {
+  body.value = value;
+  bodyChanged.value = true;
+}
+
 watch(title, (value) => {
   if (!slugManuallyEdited.value) {
     slug.value = generateSlug(value);
@@ -109,7 +137,8 @@ function resetForm(): void {
   title.value = "";
   slug.value = "";
   excerpt.value = "";
-  bodyText.value = '{\n  "blocks": []\n}';
+  body.value = structuredClone(EMPTY_TIPTAP_DOCUMENT);
+  bodyChanged.value = false;
 
   contentGoal.value = "";
   targetAudience.value = "";
@@ -128,7 +157,8 @@ function fillForm(item: ContentItem): void {
   title.value = item.title;
   slug.value = item.slug;
   excerpt.value = item.excerpt ?? "";
-  bodyText.value = JSON.stringify(item.body ?? {}, null, 2);
+  body.value = cloneDocument(item.body);
+  bodyChanged.value = false;
 
   contentGoal.value = item.articleDetails?.contentGoal ?? "";
   targetAudience.value = item.articleDetails?.targetAudience ?? "";
@@ -211,23 +241,11 @@ async function save(): Promise<void> {
     return;
   }
 
-  let body: Record<string, unknown>;
-
-  try {
-    const parsed: unknown = JSON.parse(bodyText.value);
-
-    if (
-      parsed === null ||
-      typeof parsed !== "object" ||
-      Array.isArray(parsed)
-    ) {
-      throw new Error();
+  if (!isEdit.value || bodyChanged.value) {
+    if (!isTiptapDocument(body.value)) {
+      errorMessage.value = "Содержимое должно быть документом Tiptap.";
+      return;
     }
-
-    body = parsed as Record<string, unknown>;
-  } catch {
-    errorMessage.value = "Содержимое должно быть корректным JSON-объектом.";
-    return;
   }
 
   saving.value = true;
@@ -240,8 +258,8 @@ async function save(): Promise<void> {
         title: title.value.trim(),
         slug: slug.value.trim(),
         excerpt: excerpt.value.trim() || undefined,
-        body,
         ...details,
+        ...(bodyChanged.value && { body: body.value }),
       };
 
       await contentService.update(props.contentId, payload);
@@ -251,7 +269,7 @@ async function save(): Promise<void> {
         title: title.value.trim(),
         slug: slug.value.trim(),
         excerpt: excerpt.value.trim() || undefined,
-        body,
+        body: body.value,
         ...details,
       };
 
@@ -424,26 +442,27 @@ onUnmounted(() => {
                 <div>
                   <h3>Содержимое</h3>
                   <p>
-                    Пока используется технический JSON-формат. Визуальный
-                    редактор будет добавлен отдельно.
+                    Визуальный редактор публикаций. Используйте форматирование,
+                    заголовки и списки для структурирования материала.
                   </p>
                 </div>
               </div>
 
-              <label class="content-form__field">
-                <span>Данные материала (JSON)</span>
-                <textarea
-                  v-model="bodyText"
-                  class="content-form__json"
-                  rows="9"
-                  spellcheck="false"
-                  autocomplete="off"
-                />
-                <small>
-                  Не изменяйте структуру данных, если не уверены в её
-                  назначении.
-                </small>
-              </label>
+              <ContentEditor
+                :model-value="body"
+                :disabled="saving || (isEdit && !isTiptapDocument(body))"
+                @update:model-value="handleBodyUpdate"
+              />
+
+              <p
+                v-if="isEdit && !isTiptapDocument(body)"
+                class="content-form__legacy-warning"
+                role="status"
+              >
+                У этого материала старый или неподдерживаемый формат
+                содержимого. Текст не будет изменён при сохранении остальных
+                полей.
+              </p>
             </section>
 
             <section class="content-form__section">
@@ -786,6 +805,17 @@ onUnmounted(() => {
   background: #fff5f5;
   color: #a63e3e;
   font-size: 12px;
+  line-height: 1.5;
+}
+
+.content-form__legacy-warning {
+  margin: 12px 0 0;
+  padding: 11px 13px;
+  border: 1px solid #ead9b5;
+  border-radius: 7px;
+  background: #fffaf0;
+  color: #80652f;
+  font-size: 11px;
   line-height: 1.5;
 }
 
