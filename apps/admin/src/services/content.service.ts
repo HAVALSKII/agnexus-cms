@@ -5,9 +5,6 @@ import type {
   ContentLifecycleAction,
   ContentListResponse,
   ContentQuery,
-} from "../types/content";
-
-import type {
   CreateContentPayload,
   UpdateContentPayload,
 } from "../types/content";
@@ -15,28 +12,14 @@ import type {
 function buildQueryString(query: ContentQuery): string {
   const params = new URLSearchParams();
 
-  if (query.page !== undefined) {
-    params.set("page", String(query.page));
-  }
-
-  if (query.limit !== undefined) {
-    params.set("limit", String(query.limit));
-  }
-
-  if (query.type) {
-    params.set("type", query.type);
-  }
-
-  if (query.status) {
-    params.set("status", query.status);
-  }
-
-  if (query.search?.trim()) {
-    params.set("search", query.search.trim());
-  }
+  if (query.page !== undefined) params.set("page", String(query.page));
+  if (query.limit !== undefined) params.set("limit", String(query.limit));
+  if (query.type) params.set("type", query.type);
+  if (query.status) params.set("status", query.status);
+  if (query.search?.trim()) params.set("search", query.search.trim());
+  if (query.categoryId) params.set("categoryId", query.categoryId);
 
   const queryString = params.toString();
-
   return queryString ? `?${queryString}` : "";
 }
 
@@ -66,6 +49,7 @@ export const contentService = {
   archive(id: string): Promise<ContentItem> {
     return this.runLifecycleAction(id, "archive");
   },
+
   restore(id: string): Promise<ContentItem> {
     return this.runLifecycleAction(id, "restore");
   },
@@ -76,12 +60,10 @@ export const contentService = {
   ): Promise<ContentItem> {
     return apiRequest<ContentItem>(
       `/content/${encodeURIComponent(id)}/${action}`,
-      {
-        method: "POST",
-        csrf: true,
-      },
+      { method: "POST", csrf: true },
     );
   },
+
   getOne(id: string): Promise<ContentItem> {
     return apiRequest<ContentItem>(`/content/${encodeURIComponent(id)}`);
   },

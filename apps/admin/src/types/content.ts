@@ -66,6 +66,7 @@ export interface ContentQuery {
   type?: ContentType;
   status?: ContentStatus;
   search?: string;
+  categoryId?: string;
 }
 
 export type ContentLifecycleAction =

@@ -64,9 +64,7 @@ export class ContentService {
             robotsFollow: dto.robotsFollow ?? true,
             readingTime: calculateReadingTime(dto.body),
             ...(dto.type === ContentType.ARTICLE && {
-              articleDetails: {
-                create: dto.articleDetails ?? {},
-              },
+              articleDetails: { create: dto.articleDetails ?? {} },
             }),
             ...(dto.type === ContentType.NEWS && {
               newsDetails: {
@@ -116,20 +114,11 @@ export class ContentService {
       deletedAt: null,
       ...(query.type && { type: query.type }),
       ...(query.status && { status: query.status }),
+      ...(query.categoryId && { categoryId: query.categoryId }),
       ...(query.search?.trim() && {
         OR: [
-          {
-            title: {
-              contains: query.search.trim(),
-              mode: 'insensitive',
-            },
-          },
-          {
-            slug: {
-              contains: query.search.trim(),
-              mode: 'insensitive',
-            },
-          },
+          { title: { contains: query.search.trim(), mode: 'insensitive' } },
+          { slug: { contains: query.search.trim(), mode: 'insensitive' } },
         ],
       }),
     };
@@ -147,28 +136,17 @@ export class ContentService {
 
     return {
       items,
-      pagination: {
-        page,
-        limit,
-        total,
-        totalPages: Math.ceil(total / limit),
-      },
+      pagination: { page, limit, total, totalPages: Math.ceil(total / limit) },
     };
   }
 
   async findOne(id: string) {
     const content = await this.prisma.content.findFirst({
-      where: {
-        id,
-        deletedAt: null,
-      },
+      where: { id, deletedAt: null },
       include: this.contentInclude,
     });
 
-    if (!content) {
-      throw new NotFoundException('Content not found');
-    }
-
+    if (!content) throw new NotFoundException('Content not found');
     return content;
   }
 
@@ -178,13 +156,11 @@ export class ContentService {
     if (Object.keys(dto).length === 0) {
       throw new BadRequestException('Update payload cannot be empty');
     }
-
     if (existing.type === ContentType.ARTICLE && dto.newsDetails) {
       throw new BadRequestException(
         'News details cannot be used for an article',
       );
     }
-
     if (existing.type === ContentType.NEWS && dto.articleDetails) {
       throw new BadRequestException('Article details cannot be used for news');
     }
@@ -199,7 +175,6 @@ export class ContentService {
           dto.ogImageId,
           dto.categoryId,
         );
-
         const { articleDetails, newsDetails, body, ...fields } = dto;
 
         const content = await tx.content.update({
@@ -212,10 +187,7 @@ export class ContentService {
             }),
             ...(articleDetails && {
               articleDetails: {
-                upsert: {
-                  create: articleDetails,
-                  update: articleDetails,
-                },
+                upsert: { create: articleDetails, update: articleDetails },
               },
             }),
             ...(newsDetails && {
@@ -246,12 +218,9 @@ export class ContentService {
             action: CONTENT_AUDIT_ACTIONS.UPDATED,
             entityType: CONTENT_AUDIT_ENTITY,
             entityId: id,
-            changes: {
-              fields: Object.keys(dto),
-            },
+            changes: { fields: Object.keys(dto) },
           },
         });
-
         return content;
       });
     } catch (error) {
@@ -261,16 +230,12 @@ export class ContentService {
 
   async remove(id: string, actorId: string) {
     await this.findOne(id);
-
     try {
       await this.prisma.$transaction(async (tx) => {
         await tx.content.update({
           where: { id },
-          data: {
-            deletedAt: new Date(),
-          },
+          data: { deletedAt: new Date() },
         });
-
         await tx.auditLog.create({
           data: {
             actorId,
@@ -280,7 +245,6 @@ export class ContentService {
           },
         });
       });
-
       return { success: true };
     } catch (error) {
       this.handlePrismaError(error);
@@ -288,12 +252,7 @@ export class ContentService {
   }
 
   private readonly contentInclude = {
-    author: {
-      select: {
-        id: true,
-        displayName: true,
-      },
-    },
+    author: { select: { id: true, displayName: true } },
     category: true,
     articleDetails: true,
     newsDetails: true,
@@ -304,22 +263,16 @@ export class ContentService {
     articleDetails?: CreateContentDto['articleDetails'],
     newsDetails?: CreateContentDto['newsDetails'],
   ) {
-    if (type === ContentType.ARTICLE && newsDetails) {
+    if (type === ContentType.ARTICLE && newsDetails)
       throw new BadRequestException('Invalid details for article');
-    }
-
-    if (type === ContentType.NEWS && articleDetails) {
+    if (type === ContentType.NEWS && articleDetails)
       throw new BadRequestException('Invalid details for news');
-    }
   }
 
   private parseDate(value: string): Date {
     const date = new Date(value);
-
-    if (Number.isNaN(date.getTime())) {
+    if (Number.isNaN(date.getTime()))
       throw new BadRequestException('Invalid event date');
-    }
-
     return date;
   }
 
@@ -332,14 +285,11 @@ export class ContentService {
     existingCategoryId?: string | null,
   ) {
     const resolvedCategoryId = categoryId ?? existingCategoryId;
-
     if (resolvedCategoryId) {
-      // Проверка категории через основной PrismaService.
       const category = await this.prisma.category.findUnique({
         where: { id: resolvedCategoryId },
         select: { contentType: true },
       });
-
       if (!category || category.contentType !== type) {
         throw new BadRequestException(
           'Category does not exist or has a different content type',
@@ -347,23 +297,15 @@ export class ContentService {
       }
     }
 
-    // Дедупликация и сортировка ID для последовательной блокировки.
     const mediaIds = [...new Set([coverImageId, ogImageId])]
       .filter((mediaId): mediaId is string => Boolean(mediaId))
       .sort();
-
     for (const mediaId of mediaIds) {
       const lockedMedia = await tx.$queryRaw<Array<{ id: string }>>`
-        SELECT id
-        FROM media
-        WHERE id = ${mediaId}::uuid
-          AND deleted_at IS NULL
-        FOR UPDATE
+        SELECT id FROM media WHERE id = ${mediaId}::uuid AND deleted_at IS NULL FOR UPDATE
       `;
-
-      if (lockedMedia.length === 0) {
+      if (lockedMedia.length === 0)
         throw new BadRequestException('Media file not found');
-      }
     }
   }
 
@@ -374,14 +316,12 @@ export class ContentService {
     ) {
       throw new ConflictException('Content with this slug already exists');
     }
-
     if (
       error instanceof Prisma.PrismaClientKnownRequestError &&
       error.code === 'P2025'
     ) {
       throw new NotFoundException('Content not found');
     }
-
     throw error;
   }
 }

@@ -23,7 +23,16 @@ const errorMessage = ref("");
 const successMessage = ref("");
 
 const search = ref("");
-const selectedType = ref<ContentType | "">("");
+const initialType = route.query.type;
+const selectedType = ref<ContentType | "">(
+  initialType === "ARTICLE" || initialType === "NEWS" ? initialType : "",
+);
+const selectedCategoryId = computed(() =>
+  typeof route.query.categoryId === "string" ? route.query.categoryId : "",
+);
+const selectedCategoryName = computed(() =>
+  typeof route.query.categoryName === "string" ? route.query.categoryName : "",
+);
 const selectedStatus = ref<ContentStatus | "">("");
 
 const page = ref(1);
@@ -57,7 +66,12 @@ const canPublishContent = computed(() =>
 );
 
 const hasActiveFilters = computed(() =>
-  Boolean(search.value || selectedType.value || selectedStatus.value),
+  Boolean(
+    search.value ||
+    selectedType.value ||
+    selectedStatus.value ||
+    selectedCategoryId.value,
+  ),
 );
 
 const statusLabels: Record<ContentStatus, string> = {
@@ -189,6 +203,7 @@ async function loadContent() {
       search: search.value.trim() || undefined,
       type: selectedType.value || undefined,
       status: selectedStatus.value || undefined,
+      categoryId: selectedCategoryId.value || undefined,
     });
 
     items.value = response.items;
@@ -230,6 +245,20 @@ function resetFilters() {
   selectedType.value = "";
   selectedStatus.value = "";
   page.value = 1;
+
+  void router.replace({
+    name: "content",
+    query: {},
+  });
+}
+
+function clearCategoryFilter() {
+  const query = { ...route.query };
+  delete query.categoryId;
+  delete query.categoryName;
+
+  page.value = 1;
+  void router.replace({ name: "content", query });
 }
 
 function closeActionConfirm(): void {
@@ -398,7 +427,7 @@ watch(
   { immediate: true },
 );
 
-watch([search, selectedType, selectedStatus], () => {
+watch([search, selectedType, selectedStatus, selectedCategoryId], () => {
   if (searchTimeout) clearTimeout(searchTimeout);
 
   searchTimeout = setTimeout(() => {
@@ -456,6 +485,16 @@ onUnmounted(() => {
         </button>
       </div>
     </Transition>
+
+    <div v-if="selectedCategoryId" class="content-category-filter">
+      <div>
+        <span class="content-category-filter__label">Материалы категории</span>
+        <strong>{{ selectedCategoryName || "Выбранная категория" }}</strong>
+      </div>
+      <button type="button" @click="clearCategoryFilter">
+        Сбросить категорию
+      </button>
+    </div>
 
     <div class="content-toolbar">
       <label class="content-search">
@@ -946,6 +985,53 @@ onUnmounted(() => {
 </template>
 
 <style scoped>
+.content-category-filter {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 15px;
+  border: 1px solid #dfe4f1;
+  border-radius: 9px;
+  background: #f7f8fc;
+}
+
+.content-category-filter > div {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.content-category-filter__label {
+  color: #858b99;
+  font-size: 10px;
+}
+
+.content-category-filter strong {
+  overflow-wrap: anywhere;
+  color: #34394a;
+  font-size: 12px;
+}
+
+.content-category-filter button {
+  flex: 0 0 auto;
+  padding: 5px 0;
+  border: 0;
+  background: transparent;
+  color: #626d9f;
+  cursor: pointer;
+  font: inherit;
+  font-size: 10px;
+}
+
+@media (max-width: 600px) {
+  .content-category-filter {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+}
+
 .content-table-card,
 .content-mobile-list,
 .content-mobile-card {
