@@ -8,14 +8,8 @@ import { AppModule } from './app.module';
 
 const envPath = resolve(process.cwd(), '../../.env');
 
-const envResult = config({
+config({
   path: envPath,
-});
-console.log('ENV DEBUG:', {
-  cwd: process.cwd(),
-  dirname: __dirname,
-  envPath: resolve(process.cwd(), '../../.env'),
-  adminOrigin: process.env.ADMIN_ORIGIN,
 });
 
 async function bootstrap(): Promise<void> {

@@ -23,4 +23,7 @@ logs
 .env.*
 !.env.example
 
+# Local uploaded media
+/apps/api/storage/media/
+
 PROJECT_TECHNICAL_AUDIT.md
