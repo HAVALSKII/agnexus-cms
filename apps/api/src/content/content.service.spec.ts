@@ -278,6 +278,36 @@ describe('ContentService', () => {
         }),
       );
     });
+    it('filters content by categoryId', async () => {
+      const categoryId = '11111111-1111-4111-8111-111111111111';
+
+      prisma.content.findMany.mockResolvedValue([]);
+      prisma.content.count.mockResolvedValue(0);
+
+      await service.findAll({
+        page: 1,
+        limit: 20,
+        categoryId,
+      });
+
+      expect(prisma.content.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({
+            deletedAt: null,
+            categoryId,
+          }),
+        }),
+      );
+
+      expect(prisma.content.count).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({
+            deletedAt: null,
+            categoryId,
+          }),
+        }),
+      );
+    });
   });
 
   describe('findOne', () => {
@@ -497,6 +527,33 @@ describe('ContentService', () => {
           'editor-id',
         ),
       ).rejects.toThrow(BadRequestException);
+    });
+    it('clears category when categoryId is null', async () => {
+      prisma.content.findFirst.mockResolvedValue({
+        id: 'content-id',
+        type: ContentType.ARTICLE,
+        categoryId: 'old-category-id',
+      });
+
+      tx.content.update.mockResolvedValue({
+        id: 'content-id',
+        categoryId: null,
+      });
+
+      tx.auditLog.create.mockResolvedValue({});
+
+      await service.update('content-id', { categoryId: null }, 'editor-id');
+
+      expect(tx.content.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { id: 'content-id' },
+          data: expect.objectContaining({
+            categoryId: null,
+          }),
+        }),
+      );
+
+      expect(prisma.category.findUnique).not.toHaveBeenCalled();
     });
   });
 

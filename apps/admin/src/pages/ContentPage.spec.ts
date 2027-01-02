@@ -18,6 +18,7 @@ vi.mock("../services/content.service", () => ({
     unpublish: vi.fn(),
     archive: vi.fn(),
     restore: vi.fn(),
+    remove: vi.fn(),
   },
 }));
 
@@ -117,6 +118,10 @@ describe("ContentPage", () => {
     vi.useRealTimers();
 
     mockedContentService.getAll.mockResolvedValue(contentResponse);
+  });
+
+  mockedContentService.remove.mockResolvedValue({
+    success: true,
   });
 
   it("loads and displays content in the table and mobile card markup", async () => {
@@ -226,5 +231,53 @@ describe("ContentPage", () => {
       type: "ARTICLE",
       status: "DRAFT",
     });
+  });
+  it("shows delete action only with content.delete permission", async () => {
+    const withoutPermission = await mountPage(["content.read"]);
+
+    expect(
+      withoutPermission.wrapper
+        .find('.content-mobile-card [aria-label="Удалить материал"]')
+        .exists(),
+    ).toBe(false);
+
+    withoutPermission.wrapper.unmount();
+
+    const withPermission = await mountPage(["content.read", "content.delete"]);
+
+    expect(
+      withPermission.wrapper
+        .find('.content-mobile-card [aria-label="Удалить материал"]')
+        .exists(),
+    ).toBe(true);
+  });
+
+  it("deletes content after confirmation and reloads the list", async () => {
+    const { wrapper } = await mountPage(["content.read", "content.delete"]);
+
+    await wrapper
+      .get('.content-mobile-card [aria-label="Удалить материал"]')
+      .trigger("click");
+
+    await flushPromises();
+
+    expect(document.body.textContent).toContain("Удалить материал?");
+    expect(document.body.textContent).toContain("Тестовая статья");
+
+    const confirmButton = Array.from(
+      document.body.querySelectorAll("button"),
+    ).find((button) => button.textContent?.includes("Удалить материал"));
+
+    expect(confirmButton).toBeDefined();
+
+    confirmButton?.click();
+
+    await flushPromises();
+
+    expect(mockedContentService.remove).toHaveBeenCalledWith("content-id");
+    expect(mockedContentService.getAll).toHaveBeenCalledTimes(2);
+    expect(wrapper.text()).toContain("Материал перемещён в удалённые.");
+
+    wrapper.unmount();
   });
 });

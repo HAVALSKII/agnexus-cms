@@ -30,7 +30,7 @@ export class CategoriesController {
   constructor(private readonly categoriesService: CategoriesService) {}
 
   @Get()
-  @RequirePermissions('categories.manage')
+  @RequirePermissions('categories.read')
   findAll(
     @Query('contentType', new ParseEnumPipe(ContentType, { optional: true }))
     contentType?: ContentType,
@@ -39,7 +39,7 @@ export class CategoriesController {
   }
 
   @Get(':id')
-  @RequirePermissions('categories.manage')
+  @RequirePermissions('categories.read')
   findOne(@Param('id', ParseUUIDPipe) id: string) {
     return this.categoriesService.findOne(id);
   }

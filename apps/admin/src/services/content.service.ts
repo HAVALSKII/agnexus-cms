@@ -83,4 +83,14 @@ export const contentService = {
       csrf: true,
     });
   },
+
+  remove(id: string): Promise<{ success: boolean }> {
+    return apiRequest<{ success: boolean }>(
+      `/content/${encodeURIComponent(id)}`,
+      {
+        method: "DELETE",
+        csrf: true,
+      },
+    );
+  },
 };

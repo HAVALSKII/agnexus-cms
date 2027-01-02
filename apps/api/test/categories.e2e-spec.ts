@@ -129,10 +129,31 @@ describe('Categories API (e2e)', () => {
       await request(app.getHttpServer()).get('/api/v1/categories').expect(401);
     });
 
-    it('returns 403 without categories.manage permission', async () => {
+    it('returns 403 without categories.read permission', async () => {
       await authenticatedRequest('get', '/api/v1/categories').expect(403);
 
       expect(categoriesService.findAll).not.toHaveBeenCalled();
+    });
+
+    it('allows reading categories with categories.read only', async () => {
+      const categories = [
+        {
+          id: 'category-id',
+          name: 'Technology',
+          slug: 'technology',
+          contentType: 'ARTICLE',
+        },
+      ];
+
+      categoriesService.findAll.mockResolvedValue(categories);
+
+      await authenticatedRequest('get', '/api/v1/categories', [
+        'categories.read',
+      ])
+        .expect(200)
+        .expect(categories);
+
+      expect(categoriesService.findAll).toHaveBeenCalledWith(undefined);
     });
 
     it('returns categories with required permission', async () => {
@@ -148,7 +169,7 @@ describe('Categories API (e2e)', () => {
       categoriesService.findAll.mockResolvedValue(categories);
 
       await authenticatedRequest('get', '/api/v1/categories', [
-        'categories.manage',
+        'categories.read',
       ])
         .expect(200)
         .expect(categories);
@@ -162,7 +183,7 @@ describe('Categories API (e2e)', () => {
       await authenticatedRequest(
         'get',
         '/api/v1/categories?contentType=ARTICLE',
-        ['categories.manage'],
+        ['categories.read'],
       ).expect(200);
 
       expect(categoriesService.findAll).toHaveBeenCalledWith('ARTICLE');
@@ -172,7 +193,7 @@ describe('Categories API (e2e)', () => {
       await authenticatedRequest(
         'get',
         '/api/v1/categories?contentType=INVALID',
-        ['categories.manage'],
+        ['categories.read'],
       ).expect(400);
 
       expect(categoriesService.findAll).not.toHaveBeenCalled();
@@ -189,7 +210,7 @@ describe('Categories API (e2e)', () => {
       categoriesService.findOne.mockResolvedValue(category);
 
       await authenticatedRequest('get', `/api/v1/categories/${category.id}`, [
-        'categories.manage',
+        'categories.read',
       ])
         .expect(200)
         .expect(category);
@@ -199,7 +220,7 @@ describe('Categories API (e2e)', () => {
 
     it('returns 400 for an invalid category ID', async () => {
       await authenticatedRequest('get', '/api/v1/categories/invalid-id', [
-        'categories.manage',
+        'categories.read',
       ]).expect(400);
 
       expect(categoriesService.findOne).not.toHaveBeenCalled();

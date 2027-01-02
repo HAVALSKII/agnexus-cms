@@ -96,4 +96,8 @@ export interface CreateContentPayload {
   };
 }
 
-export type UpdateContentPayload = Partial<Omit<CreateContentPayload, "type">>;
+export type UpdateContentPayload = Partial<
+  Omit<CreateContentPayload, "type" | "categoryId">
+> & {
+  categoryId?: string | null;
+};

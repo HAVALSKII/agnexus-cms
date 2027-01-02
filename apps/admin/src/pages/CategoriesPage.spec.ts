@@ -5,6 +5,7 @@ import { createPinia, setActivePinia } from "pinia";
 import CategoriesPage from "./CategoriesPage.vue";
 import { categoriesService } from "../services/categories.service";
 import { useAuthStore } from "../stores/auth.store";
+import { createMemoryHistory, createRouter, type Router } from "vue-router";
 
 import type { Category } from "../types/category";
 
@@ -48,7 +49,7 @@ const childFixture: Category = {
   },
 };
 
-function mountPage(permissions = ["categories.manage"]) {
+function mountPage(permissions = ["categories.read", "categories.manage"]) {
   const pinia = createPinia();
   setActivePinia(pinia);
 
@@ -62,9 +63,20 @@ function mountPage(permissions = ["categories.manage"]) {
     permissions,
   };
 
+  const router: Router = createRouter({
+    history: createMemoryHistory(),
+    routes: [
+      {
+        path: "/content",
+        name: "content",
+        component: { template: "<div>Материалы</div>" },
+      },
+    ],
+  });
+
   return mount(CategoriesPage, {
     global: {
-      plugins: [pinia],
+      plugins: [pinia, router],
       stubs: {
         Teleport: true,
       },
@@ -100,13 +112,13 @@ describe("CategoriesPage", () => {
     expect(wrapper.text()).toContain("3");
   });
 
-  it("does not display management controls without permission", async () => {
+  it("does not display categories without read permission", async () => {
     const wrapper = mountPage([]);
 
     await flushPromises();
 
     expect(mockedCategoriesService.getAll).not.toHaveBeenCalled();
-    expect(wrapper.text()).toContain("categories.manage");
+    expect(wrapper.text()).toContain("categories.read");
     expect(wrapper.find(".categories-page__primary-button").exists()).toBe(
       false,
     );

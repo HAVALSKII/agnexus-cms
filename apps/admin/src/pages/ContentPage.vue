@@ -51,6 +51,10 @@ const pendingAction = ref<{
 const actionConfirmOpen = ref(false);
 const actionConfirmLoading = ref(false);
 
+const pendingDeleteItem = ref<ContentItem | null>(null);
+const deleteConfirmOpen = ref(false);
+const deleteConfirmLoading = ref(false);
+
 const canReadContent = computed(() => authStore.hasPermission("content.read"));
 
 const canCreateContent = computed(() =>
@@ -65,6 +69,9 @@ const canPublishContent = computed(() =>
   authStore.hasPermission("content.publish"),
 );
 
+const canDeleteContent = computed(() =>
+  authStore.hasPermission("content.delete"),
+);
 const hasActiveFilters = computed(() =>
   Boolean(
     search.value ||
@@ -342,6 +349,50 @@ async function confirmLifecycleAction(): Promise<void> {
     pendingAction.value.item,
     pendingAction.value.action,
   );
+}
+
+function requestDelete(item: ContentItem): void {
+  if (!canDeleteContent.value) return;
+
+  pendingDeleteItem.value = item;
+  deleteConfirmOpen.value = true;
+}
+
+function closeDeleteConfirm(): void {
+  if (deleteConfirmLoading.value) return;
+
+  deleteConfirmOpen.value = false;
+  pendingDeleteItem.value = null;
+}
+
+async function confirmDelete(): Promise<void> {
+  const item = pendingDeleteItem.value;
+
+  if (!item || deleteConfirmLoading.value) return;
+
+  deleteConfirmLoading.value = true;
+  errorMessage.value = "";
+
+  try {
+    await contentService.remove(item.id);
+
+    deleteConfirmOpen.value = false;
+    pendingDeleteItem.value = null;
+
+    showSuccess("Материал перемещён в удалённые.");
+
+    if (items.value.length === 1 && page.value > 1) {
+      page.value -= 1;
+    }
+
+    await loadContent();
+  } catch (error) {
+    errorMessage.value = getErrorMessage(error);
+    deleteConfirmOpen.value = false;
+    pendingDeleteItem.value = null;
+  } finally {
+    deleteConfirmLoading.value = false;
+  }
 }
 
 function canRunAction(
@@ -734,6 +785,21 @@ onUnmounted(() => {
                       <path d="M3 3v5h5M12 8v4l3 2" />
                     </svg>
                   </button>
+
+                  <button
+                    v-if="canDeleteContent"
+                    type="button"
+                    class="content-icon-button content-icon-button--danger"
+                    title="Удалить материал"
+                    aria-label="Удалить материал"
+                    @click="requestDelete(item)"
+                  >
+                    <svg viewBox="0 0 24 24" aria-hidden="true">
+                      <path
+                        d="M4 7h16M10 11v6m4-6v6M5 7l1 14h12l1-14M9 7V4h6v3"
+                      />
+                    </svg>
+                  </button>
                 </div>
               </td>
             </tr>
@@ -796,6 +862,7 @@ onUnmounted(() => {
             v-if="
               canReadContent ||
               canUpdateContent ||
+              canDeleteContent ||
               canRunAction(item, 'submit-review') ||
               canRunAction(item, 'return-to-draft') ||
               canRunAction(item, 'publish') ||
@@ -914,6 +981,19 @@ onUnmounted(() => {
                 <path d="M3 3v5h5M12 8v4l3 2" />
               </svg>
             </button>
+
+            <button
+              v-if="canDeleteContent"
+              type="button"
+              class="content-icon-button content-icon-button--danger"
+              title="Удалить материал"
+              aria-label="Удалить материал"
+              @click="requestDelete(item)"
+            >
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M4 7h16M10 11v6m4-6v6M5 7l1 14h12l1-14M9 7V4h6v3" />
+              </svg>
+            </button>
           </div>
         </article>
       </div>
@@ -980,6 +1060,17 @@ onUnmounted(() => {
       :loading="actionConfirmLoading"
       @update:model-value="(value) => !value && closeActionConfirm()"
       @confirm="confirmLifecycleAction"
+    />
+    <ContentActionConfirmModal
+      v-model="deleteConfirmOpen"
+      title="Удалить материал?"
+      description="Материал будет перемещён в удалённые. Он перестанет отображаться в списке материалов. Это действие можно будет восстановить только при наличии соответствующего механизма восстановления."
+      :item-title="pendingDeleteItem?.title ?? ''"
+      confirm-label="Удалить материал"
+      variant="danger"
+      :loading="deleteConfirmLoading"
+      @update:model-value="(value) => !value && closeDeleteConfirm()"
+      @confirm="confirmDelete"
     />
   </section>
 </template>

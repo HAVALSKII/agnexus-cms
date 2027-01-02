@@ -165,6 +165,41 @@ describe('Content API (e2e)', () => {
 
       expect(contentService.findAll).toHaveBeenCalled();
     });
+    it('passes categoryId filter to the service', async () => {
+      const categoryId = '11111111-1111-4111-8111-111111111111';
+
+      contentService.findAll.mockResolvedValue({
+        items: [],
+        pagination: {
+          page: 1,
+          limit: 20,
+          total: 0,
+          totalPages: 0,
+        },
+      });
+
+      await authenticatedRequest(
+        'get',
+        `/api/v1/content?categoryId=${categoryId}`,
+        ['content.read'],
+      ).expect(200);
+
+      expect(contentService.findAll).toHaveBeenCalledWith(
+        expect.objectContaining({
+          categoryId,
+        }),
+      );
+    });
+
+    it('returns 400 for an invalid categoryId filter', async () => {
+      await authenticatedRequest(
+        'get',
+        '/api/v1/content?categoryId=invalid-id',
+        ['content.read'],
+      ).expect(400);
+
+      expect(contentService.findAll).not.toHaveBeenCalled();
+    });
   });
 
   describe('POST /api/v1/content', () => {
@@ -249,6 +284,28 @@ describe('Content API (e2e)', () => {
         'test-user-id',
       );
     });
+    it('passes null categoryId when clearing content category', async () => {
+      const contentId = '11111111-1111-4111-8111-111111111111';
+
+      contentService.update.mockResolvedValue({
+        id: contentId,
+        categoryId: null,
+      });
+
+      await authenticatedRequest('patch', `/api/v1/content/${contentId}`, [
+        'content.update',
+      ])
+        .send({ categoryId: null })
+        .expect(200);
+
+      expect(contentService.update).toHaveBeenCalledWith(
+        contentId,
+        expect.objectContaining({
+          categoryId: null,
+        }),
+        'test-user-id',
+      );
+    });
   });
 
   describe('DELETE /api/v1/content/:id', () => {
@@ -269,6 +326,27 @@ describe('Content API (e2e)', () => {
         '11111111-1111-4111-8111-111111111111',
         'test-user-id',
       );
+    });
+    it('denies content deletion without content.delete permission', async () => {
+      const contentId = '11111111-1111-4111-8111-111111111111';
+
+      await authenticatedRequest('delete', `/api/v1/content/${contentId}`, [
+        'content.read',
+      ]).expect(403);
+
+      expect(contentService.remove).not.toHaveBeenCalled();
+    });
+
+    it('requires CSRF token for content deletion', async () => {
+      const contentId = '11111111-1111-4111-8111-111111111111';
+
+      await request(app.getHttpServer())
+        .delete(`/api/v1/content/${contentId}`)
+        .set('x-test-session', 'active')
+        .set('x-test-permissions', 'content.delete')
+        .expect(403);
+
+      expect(contentService.remove).not.toHaveBeenCalled();
     });
   });
   describe('Content lifecycle endpoints', () => {

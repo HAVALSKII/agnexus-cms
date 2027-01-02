@@ -2,6 +2,7 @@
 import { computed, onMounted, ref } from "vue";
 import { useRouter } from "vue-router";
 
+
 import { ApiRequestError } from "../services/api";
 import { categoriesService } from "../services/categories.service";
 import { useAuthStore } from "../stores/auth.store";
@@ -43,7 +44,11 @@ const slug = ref("");
 const description = ref("");
 const parentId = ref("");
 
-const canManage = computed(() => authStore.hasPermission("categories.manage"));
+const canRead = computed(() => authStore.hasPermission("categories.read"));
+
+const canManage = computed(() =>
+  authStore.hasPermission("categories.manage"),
+);
 
 const isEditing = computed(() => Boolean(editingCategoryId.value));
 
@@ -233,7 +238,7 @@ function getErrorMessage(error: unknown): string {
 }
 
 async function loadCategories() {
-  if (!canManage.value) {
+  if (!canRead.value) {
     return;
   }
 
@@ -461,10 +466,10 @@ onMounted(() => {
     </header>
 
     <div
-      v-if="!canManage"
+      v-if="!canRead"
       class="categories-page__state categories-page__state--error"
     >
-      У вашей учётной записи нет разрешения categories.manage.
+      У вашей учётной записи нет разрешения categories.read.
     </div>
 
     <template v-else>
@@ -585,7 +590,17 @@ onMounted(() => {
           </thead>
 
           <tbody>
-            <tr v-for="category in visibleCategories" :key="category.id">
+            <tr
+              v-for="category in visibleCategories"
+              :key="category.id"
+              class="categories-page__row"
+              tabindex="0"
+              role="link"
+              :aria-label="`Открыть материалы категории ${category.name}`"
+              @click="openCategoryContent(category)"
+              @keydown.enter.prevent="openCategoryContent(category)"
+              @keydown.space.prevent="openCategoryContent(category)"
+            >
               <td>
                 <div
                   class="categories-page__name-cell"
@@ -600,7 +615,7 @@ onMounted(() => {
                         ? 'Свернуть категорию'
                         : 'Развернуть категорию'
                     "
-                    @click="toggleExpanded(category.id)"
+                    @click.stop="toggleExpanded(category.id)"
                   >
                     {{ expandedIds.has(category.id) ? "−" : "+" }}
                   </button>
@@ -611,7 +626,7 @@ onMounted(() => {
                     type="button"
                     class="categories-page__category-link"
                     :aria-label="`Открыть материалы категории ${category.name}`"
-                    @click="openCategoryContent(category)"
+                    @click.stop="openCategoryContent(category)"
                   >
                     {{ category.name }}
                   </button>
@@ -631,14 +646,18 @@ onMounted(() => {
 
               <td>
                 <div class="categories-page__actions">
-                  <button type="button" @click="openEditForm(category)">
+                  <button 
+                  v-if="canManage"
+                  type="button" 
+                  @click.stop="openEditForm(category)">
                     Изменить
                   </button>
 
                   <button
+                  v-if="canManage"
                     type="button"
                     class="is-danger"
-                    @click="requestDelete(category)"
+                    @click.stop="requestDelete(category)"
                   >
                     Удалить
                   </button>
@@ -985,6 +1004,23 @@ onMounted(() => {
 
 .categories-page__table tr:last-child td {
   border-bottom: 0;
+}
+.categories-page__row {
+  cursor: pointer;
+  transition: background 0.15s;
+}
+
+.categories-page__row:hover {
+  background: #f7f8fc;
+}
+
+.categories-page__row:focus-visible {
+  outline: 2px solid #858fca;
+  outline-offset: -2px;
+}
+
+.categories-page__row .categories-page__actions {
+  cursor: default;
 }
 
 .categories-page__name-cell {

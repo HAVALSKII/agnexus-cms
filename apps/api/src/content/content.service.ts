@@ -284,7 +284,8 @@ export class ContentService {
     ogImageId?: string | null,
     existingCategoryId?: string | null,
   ) {
-    const resolvedCategoryId = categoryId ?? existingCategoryId;
+    const resolvedCategoryId =
+      categoryId !== undefined ? categoryId : existingCategoryId;
     if (resolvedCategoryId) {
       const category = await this.prisma.category.findUnique({
         where: { id: resolvedCategoryId },

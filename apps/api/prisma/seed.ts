@@ -19,6 +19,7 @@ const permissions = [
   { key: 'content.publish', description: 'Публикация и снятие с публикации' },
   { key: 'content.restore', description: 'Восстановление версий контента' },
 
+  { key: 'categories.read', description: 'Просмотр категорий' },
   { key: 'categories.manage', description: 'Управление категориями' },
   { key: 'tags.manage', description: 'Управление тегами' },
   { key: 'media.read', description: 'Просмотр медиафайлов' },
@@ -51,6 +52,7 @@ const roleDefinitions = [
       'content.delete',
       'content.publish',
       'content.restore',
+      'categories.read',
       'categories.manage',
       'tags.manage',
       'media.read',
@@ -70,6 +72,7 @@ const roleDefinitions = [
       'content.read',
       'content.create',
       'content.update',
+      'categories.read',
       'media.read',
       'media.upload',
     ],
@@ -231,12 +234,12 @@ async function seedDemoContent(): Promise<void> {
   console.log('Creating demonstration content...');
 
   const author = await prisma.user.findUnique({
-    where: { email: 'studioweb@yandex.ru' },
+    where: { email: 'ag-studioweb@yandex.ru' },
     select: { id: true },
   });
 
   if (!author) {
-    throw new Error('Demo content author studioweb@yandex.ru was not found');
+    throw new Error('Demo content author ag-studioweb@yandex.ru was not found');
   }
 
   const articleCategory = await prisma.category.upsert({
@@ -373,12 +376,16 @@ async function main(): Promise<void> {
       },
     });
 
+    const desiredPermissionIds: string[] = [];
+
     for (const permissionKey of roleDefinition.permissions) {
       const permissionId = permissionRecords.get(permissionKey);
 
       if (!permissionId) {
         throw new Error(`Permission not found: ${permissionKey}`);
       }
+
+      desiredPermissionIds.push(permissionId);
 
       await prisma.rolePermission.upsert({
         where: {
@@ -394,6 +401,17 @@ async function main(): Promise<void> {
         },
       });
     }
+
+    // Синхронизируем только назначения текущей системной роли.
+    // Пользовательские роли этим запросом не затрагиваются.
+    await prisma.rolePermission.deleteMany({
+      where: {
+        roleId: role.id,
+        permissionId: {
+          notIn: desiredPermissionIds,
+        },
+      },
+    });
   }
 
   // 3. Создаём системные настройки.

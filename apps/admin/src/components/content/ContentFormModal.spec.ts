@@ -4,12 +4,25 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import ContentFormModal from "./ContentFormModal.vue";
 import { contentService } from "../../services/content.service";
 import type { ContentItem } from "../../types/content";
+import { createPinia, setActivePinia } from "pinia";
+import { useAuthStore } from "../../stores/auth.store";
+import { categoriesService } from "../../services/categories.service";
 
 vi.mock("../../services/content.service", () => ({
   contentService: {
     getOne: vi.fn(),
     create: vi.fn(),
     update: vi.fn(),
+  },
+}));
+
+vi.mock("../../services/categories.service", () => ({
+  categoriesService: {
+    getAll: vi.fn(),
+    getOne: vi.fn(),
+    create: vi.fn(),
+    update: vi.fn(),
+    remove: vi.fn(),
   },
 }));
 
@@ -25,6 +38,20 @@ describe("ContentFormModal", () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    const pinia = createPinia();
+    setActivePinia(pinia);
+
+    const authStore = useAuthStore();
+
+    authStore.user = {
+      id: "user-123",
+      email: "editor@example.com",
+      displayName: "Editor",
+      roles: ["EDITOR"],
+      permissions: ["categories.read", "categories.manage"],
+    };
+
+    vi.mocked(categoriesService.getAll).mockResolvedValue([]);
 
     vi.mocked(contentService.create).mockResolvedValue({} as ContentItem);
     vi.mocked(contentService.update).mockResolvedValue({} as ContentItem);

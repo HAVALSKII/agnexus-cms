@@ -2,14 +2,23 @@
 import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 import { ApiRequestError } from "../../services/api";
 import { contentService } from "../../services/content.service";
+import { categoriesService } from "../../services/categories.service";
+import { useAuthStore } from "../../stores/auth.store";
 import ContentEditor from "./ContentEditor.vue";
 import { lockBodyScroll, unlockBodyScroll } from "../../utils/body-scroll-lock";
+
 import type {
   ContentItem,
   ContentType,
   CreateContentPayload,
   UpdateContentPayload,
 } from "../../types/content";
+
+import type {
+  Category,
+  CategoryContentType,
+  CreateCategoryPayload,
+} from "../../types/category";
 
 type TiptapDocument = Record<string, unknown>;
 
@@ -31,7 +40,24 @@ const emit = defineEmits<{
 const loading = ref(false);
 const saving = ref(false);
 const errorMessage = ref("");
+
 const isEdit = computed(() => Boolean(props.contentId));
+
+const authStore = useAuthStore();
+
+const categories = ref<Category[]>([]);
+const categoriesLoading = ref(false);
+const categoryId = ref<string | null>(null);
+const categoryError = ref("");
+
+const canManageCategories = computed(() =>
+  authStore.hasPermission("categories.manage"),
+);
+
+const showQuickCategoryForm = ref(false);
+const quickCategoryName = ref("");
+const quickCategorySlug = ref("");
+const quickCategorySaving = ref(false);
 
 const type = ref<ContentType>("ARTICLE");
 const title = ref("");
@@ -123,7 +149,8 @@ watch(title, (value) => {
 });
 
 function close(): void {
-  if (saving.value) return;
+  if (saving.value || quickCategorySaving.value) return;
+
   emit("update:modelValue", false);
 }
 
@@ -138,6 +165,7 @@ function resetForm(): void {
   title.value = "";
   slug.value = "";
   excerpt.value = "";
+
   body.value = structuredClone(EMPTY_TIPTAP_DOCUMENT);
   bodyChanged.value = false;
 
@@ -151,6 +179,14 @@ function resetForm(): void {
 
   slugManuallyEdited.value = false;
   errorMessage.value = "";
+
+  categoryId.value = null;
+  categories.value = [];
+  categoryError.value = "";
+
+  showQuickCategoryForm.value = false;
+  quickCategoryName.value = "";
+  quickCategorySlug.value = "";
 }
 
 function fillForm(item: ContentItem): void {
@@ -158,8 +194,11 @@ function fillForm(item: ContentItem): void {
   title.value = item.title;
   slug.value = item.slug;
   excerpt.value = item.excerpt ?? "";
+
   body.value = cloneDocument(item.body);
   bodyChanged.value = false;
+
+  categoryId.value = item.categoryId;
 
   contentGoal.value = item.articleDetails?.contentGoal ?? "";
   targetAudience.value = item.articleDetails?.targetAudience ?? "";
@@ -175,9 +214,94 @@ function fillForm(item: ContentItem): void {
   slugManuallyEdited.value = true;
 }
 
+async function loadCategories(contentType: CategoryContentType): Promise<void> {
+  categoriesLoading.value = true;
+  categoryError.value = "";
+
+  try {
+    categories.value = await categoriesService.getAll(contentType);
+
+    if (
+      categoryId.value &&
+      !categories.value.some((category) => category.id === categoryId.value)
+    ) {
+      categoryId.value = null;
+    }
+  } catch (error) {
+    categories.value = [];
+
+    categoryError.value =
+      error instanceof Error
+        ? error.message
+        : "Не удалось загрузить категории.";
+  } finally {
+    categoriesLoading.value = false;
+  }
+}
+
+function handleTypeChange(): void {
+  categoryId.value = null;
+  showQuickCategoryForm.value = false;
+
+  void loadCategories(type.value);
+}
+
+function openQuickCategoryForm(): void {
+  quickCategoryName.value = "";
+  quickCategorySlug.value = "";
+  categoryError.value = "";
+
+  showQuickCategoryForm.value = true;
+}
+
+async function createQuickCategory(): Promise<void> {
+  const name = quickCategoryName.value.trim();
+  const slugValue = quickCategorySlug.value.trim();
+
+  if (!name) {
+    categoryError.value = "Введите название категории.";
+    return;
+  }
+
+  if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slugValue)) {
+    categoryError.value =
+      "Slug должен содержать латинские буквы, цифры и дефисы.";
+    return;
+  }
+
+  quickCategorySaving.value = true;
+  categoryError.value = "";
+
+  try {
+    const payload: CreateCategoryPayload = {
+      name,
+      slug: slugValue,
+      contentType: type.value,
+    };
+
+    const created = await categoriesService.create(payload);
+
+    await loadCategories(type.value);
+
+    if (categories.value.some((category) => category.id === created.id)) {
+      categoryId.value = created.id;
+    }
+
+    showQuickCategoryForm.value = false;
+    quickCategoryName.value = "";
+    quickCategorySlug.value = "";
+  } catch (error) {
+    categoryError.value =
+      error instanceof Error ? error.message : "Не удалось создать категорию.";
+  } finally {
+    quickCategorySaving.value = false;
+  }
+}
+
 async function loadContent(): Promise<void> {
   if (!props.contentId) {
     resetForm();
+    await loadCategories(type.value);
     return;
   }
 
@@ -186,7 +310,13 @@ async function loadContent(): Promise<void> {
 
   try {
     const item = await contentService.getOne(props.contentId);
+
     fillForm(item);
+
+    await loadCategories(item.type);
+
+    // Сохраняем исходную категорию после загрузки списка.
+    categoryId.value = item.categoryId;
   } catch (error) {
     errorMessage.value =
       error instanceof Error ? error.message : "Не удалось загрузить материал.";
@@ -217,7 +347,9 @@ function buildDetails(): Pick<
 
   return {
     newsDetails: {
-      ...(eventDate.value && { eventDate: eventDate.value }),
+      ...(eventDate.value && {
+        eventDate: eventDate.value,
+      }),
       ...(sourceSummary.value.trim() && {
         sourceSummary: sourceSummary.value.trim(),
       }),
@@ -258,9 +390,12 @@ async function save(): Promise<void> {
       const payload: UpdateContentPayload = {
         title: title.value.trim(),
         slug: slug.value.trim(),
+        categoryId: categoryId.value,
         excerpt: excerpt.value.trim() || undefined,
         ...details,
-        ...(bodyChanged.value && { body: body.value }),
+        ...(bodyChanged.value && {
+          body: body.value,
+        }),
       };
 
       await contentService.update(props.contentId, payload);
@@ -269,6 +404,7 @@ async function save(): Promise<void> {
         type: type.value,
         title: title.value.trim(),
         slug: slug.value.trim(),
+        categoryId: categoryId.value ?? undefined,
         excerpt: excerpt.value.trim() || undefined,
         body: body.value,
         ...details,
@@ -332,13 +468,16 @@ watch(
 onMounted(() => {
   if (props.modelValue) {
     syncBodyScrollLock(true);
+
     window.addEventListener("keydown", handleKeydown);
+
     void loadContent();
   }
 });
 
 onUnmounted(() => {
   syncBodyScrollLock(false);
+
   window.removeEventListener("keydown", handleKeydown);
 });
 </script>
@@ -358,9 +497,11 @@ onUnmounted(() => {
           <header class="content-modal__header">
             <div>
               <span class="content-modal__eyebrow"> УПРАВЛЕНИЕ КОНТЕНТОМ </span>
+
               <h2>
                 {{ isEdit ? "Редактирование материала" : "Новый материал" }}
               </h2>
+
               <p>Заполните основные данные публикации.</p>
             </div>
 
@@ -390,7 +531,8 @@ onUnmounted(() => {
 
             <section class="content-form__section">
               <div class="content-form__section-heading">
-                <span class="content-form__section-number">01</span>
+                <span class="content-form__section-number"> 01 </span>
+
                 <div>
                   <h3>Основная информация</h3>
                   <p>Название, адрес и краткое описание публикации.</p>
@@ -403,7 +545,8 @@ onUnmounted(() => {
                   class="content-form__field content-form__field--half"
                 >
                   <span>Тип материала</span>
-                  <select v-model="type">
+
+                  <select v-model="type" @change="handleTypeChange">
                     <option value="ARTICLE">Статья</option>
                     <option value="NEWS">Новость</option>
                   </select>
@@ -411,9 +554,12 @@ onUnmounted(() => {
 
                 <label
                   class="content-form__field"
-                  :class="{ 'content-form__field--half': !isEdit }"
+                  :class="{
+                    'content-form__field--half': !isEdit,
+                  }"
                 >
                   <span>Название <b>*</b></span>
+
                   <input
                     v-model="title"
                     type="text"
@@ -425,6 +571,7 @@ onUnmounted(() => {
 
                 <label class="content-form__field">
                   <span>Slug <b>*</b></span>
+
                   <input
                     v-model="slug"
                     type="text"
@@ -433,6 +580,7 @@ onUnmounted(() => {
                     required
                     @input="slugManuallyEdited = true"
                   />
+
                   <small>
                     URL-адрес. Только латинские буквы, цифры и дефисы.
                   </small>
@@ -440,20 +588,131 @@ onUnmounted(() => {
 
                 <label class="content-form__field">
                   <span>Краткое описание</span>
+
                   <textarea
                     v-model="excerpt"
                     rows="3"
                     placeholder="Краткий анонс материала"
                   />
                 </label>
+
+                <div class="content-form__field">
+                  <label for="content-category">
+                    <span>Категория</span>
+                  </label>
+
+                  <div class="content-form__select-wrap">
+                    <select
+                      id="content-category"
+                      v-model="categoryId"
+                      :disabled="categoriesLoading || saving"
+                    >
+                      <option :value="null">Без категории</option>
+
+                      <option
+                        v-for="category in categories"
+                        :key="category.id"
+                        :value="category.id"
+                      >
+                        {{ category.name }}
+                      </option>
+                    </select>
+
+                    <span class="content-form__select-arrow" aria-hidden="true">
+                      <svg viewBox="0 0 24 24">
+                        <path d="m6 9 6 6 6-6" />
+                      </svg>
+                    </span>
+                  </div>
+
+                  <small v-if="categoriesLoading">
+                    Загрузка категорий...
+                  </small>
+
+                  <small v-else-if="!categories.length && !categoryError">
+                    Категории пока не созданы.
+                  </small>
+
+                  <small
+                    v-if="categoryError"
+                    class="content-form__category-error"
+                    role="alert"
+                  >
+                    {{ categoryError }}
+                  </small>
+
+                  <button
+                    v-if="canManageCategories"
+                    class="content-form__category-create"
+                    type="button"
+                    :disabled="saving"
+                    @click="openQuickCategoryForm"
+                  >
+                    + Создать категорию
+                  </button>
+
+                  <div
+                    v-if="showQuickCategoryForm"
+                    class="content-form__quick-category"
+                  >
+                    <label class="content-form__field">
+                      <span>Название новой категории</span>
+
+                      <input
+                        v-model="quickCategoryName"
+                        type="text"
+                        maxlength="150"
+                        placeholder="Например, Разработка"
+                        @input="
+                          quickCategorySlug = generateSlug(quickCategoryName)
+                        "
+                      />
+                    </label>
+
+                    <label class="content-form__field">
+                      <span>Slug</span>
+
+                      <input
+                        v-model="quickCategorySlug"
+                        type="text"
+                        maxlength="255"
+                        placeholder="razrabotka"
+                      />
+                    </label>
+
+                    <div class="content-form__quick-category-actions">
+                      <button
+                        type="button"
+                        class="content-modal__button content-modal__button--secondary"
+                        :disabled="quickCategorySaving"
+                        @click="showQuickCategoryForm = false"
+                      >
+                        Отмена
+                      </button>
+
+                      <button
+                        type="button"
+                        class="content-modal__button content-modal__button--primary"
+                        :disabled="
+                          quickCategorySaving || !quickCategoryName.trim()
+                        "
+                        @click="createQuickCategory"
+                      >
+                        {{ quickCategorySaving ? "Создание..." : "Создать" }}
+                      </button>
+                    </div>
+                  </div>
+                </div>
               </div>
             </section>
 
             <section class="content-form__section">
               <div class="content-form__section-heading">
-                <span class="content-form__section-number">02</span>
+                <span class="content-form__section-number"> 02 </span>
+
                 <div>
                   <h3>Содержимое</h3>
+
                   <p>
                     Визуальный редактор публикаций. Используйте форматирование,
                     заголовки и списки для структурирования материала.
@@ -480,7 +739,8 @@ onUnmounted(() => {
 
             <section class="content-form__section">
               <div class="content-form__section-heading">
-                <span class="content-form__section-number">03</span>
+                <span class="content-form__section-number"> 03 </span>
+
                 <div>
                   <h3>
                     {{
@@ -489,6 +749,7 @@ onUnmounted(() => {
                         : "Параметры новости"
                     }}
                   </h3>
+
                   <p>Дополнительная информация для редакционной работы.</p>
                 </div>
               </div>
@@ -496,6 +757,7 @@ onUnmounted(() => {
               <div v-if="type === 'ARTICLE'" class="content-form__grid">
                 <label class="content-form__field">
                   <span>Цель статьи</span>
+
                   <input
                     v-model="contentGoal"
                     type="text"
@@ -505,6 +767,7 @@ onUnmounted(() => {
 
                 <label class="content-form__field">
                   <span>Целевая аудитория</span>
+
                   <textarea
                     v-model="targetAudience"
                     rows="2"
@@ -514,6 +777,7 @@ onUnmounted(() => {
 
                 <label class="content-form__field">
                   <span>Ключевой вывод</span>
+
                   <textarea
                     v-model="keyTakeaway"
                     rows="2"
@@ -525,11 +789,13 @@ onUnmounted(() => {
               <div v-else class="content-form__grid">
                 <label class="content-form__field">
                   <span>Дата события</span>
+
                   <input v-model="eventDate" type="date" />
                 </label>
 
                 <label class="content-form__field">
                   <span>Источник / сводка</span>
+
                   <textarea
                     v-model="sourceSummary"
                     rows="2"
@@ -539,6 +805,7 @@ onUnmounted(() => {
 
                 <label class="content-form__field">
                   <span>Практическое влияние</span>
+
                   <textarea
                     v-model="practicalImpact"
                     rows="2"
@@ -564,6 +831,7 @@ onUnmounted(() => {
                 :disabled="saving"
               >
                 <span v-if="saving" class="content-modal__button-spinner" />
+
                 {{
                   saving
                     ? "Сохранение..."
@@ -741,7 +1009,8 @@ onUnmounted(() => {
   grid-column: span 1;
 }
 
-.content-form__field > span {
+.content-form__field > span,
+.content-form__field > label > span {
   color: #555c6d;
   font-size: 11px;
   font-weight: 600;
@@ -830,6 +1099,112 @@ onUnmounted(() => {
   color: #80652f;
   font-size: 11px;
   line-height: 1.5;
+}
+
+/* Category select */
+
+.content-form__select-wrap {
+  position: relative;
+}
+
+.content-form__select-wrap select {
+  width: 100%;
+  height: 40px;
+  padding: 0 38px 0 12px;
+  appearance: none;
+  border: 1px solid #dfe2ea;
+  border-radius: 8px;
+  outline: none;
+  background: #fff;
+  color: #303548;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+  transition:
+    border-color 0.15s ease,
+    box-shadow 0.15s ease;
+}
+
+.content-form__select-wrap select:focus {
+  border-color: #8993c4;
+  box-shadow: 0 0 0 3px rgb(116 125 169 / 12%);
+}
+
+.content-form__select-wrap select:disabled {
+  background: #f5f6f8;
+  color: #999eaa;
+  cursor: not-allowed;
+}
+
+.content-form__select-arrow {
+  position: absolute;
+  top: 50%;
+  right: 12px;
+  display: flex;
+  width: 16px;
+  height: 16px;
+  align-items: center;
+  justify-content: center;
+  color: #737b91;
+  pointer-events: none;
+  transform: translateY(-50%);
+}
+
+.content-form__select-arrow svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.content-form__category-error {
+  color: #a63e3e !important;
+}
+
+.content-form__category-create {
+  align-self: flex-start;
+  width: fit-content;
+  margin-top: 5px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: #626d9f;
+  cursor: pointer;
+  font: inherit;
+  font-size: 11px;
+}
+
+.content-form__category-create:hover {
+  color: #414b7b;
+  text-decoration: underline;
+}
+
+.content-form__category-create:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* Quick category creation */
+
+.content-form__quick-category {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 12px;
+  padding: 15px;
+  border: 1px solid #e1e4eb;
+  border-radius: 8px;
+  background: #f8f9fc;
+}
+
+.content-form__quick-category-actions {
+  display: flex;
+  grid-column: 1 / -1;
+  justify-content: flex-end;
+  gap: 8px;
 }
 
 .content-modal__footer {
@@ -964,6 +1339,14 @@ onUnmounted(() => {
   }
 
   .content-form__field--half {
+    grid-column: auto;
+  }
+
+  .content-form__quick-category {
+    grid-template-columns: 1fr;
+  }
+
+  .content-form__quick-category-actions {
     grid-column: auto;
   }
 
