@@ -362,11 +362,15 @@ export class MediaService {
   }
 
   private sanitizeOriginalName(originalName: string): string {
-    const normalized = originalName.replace(/\\/g, '/');
-    const basename = normalized.split('/').pop() ?? 'unnamed-file';
+  // Multer/Busboy декодирует параметр filename как latin1.
+  // Восстанавливаем исходную UTF-8 строку.
+  const decoded = Buffer.from(originalName, 'latin1').toString('utf8');
 
-    const sanitized = basename.replace(/[\x00-\x1f\x7f]/g, '').trim();
+  const normalized = decoded.replace(/\\/g, '/');
+  const basename = normalized.split('/').pop() ?? 'unnamed-file';
 
-    return (sanitized || 'unnamed-file').slice(0, 500);
-  }
+  const sanitized = basename.replace(/[\x00-\x1f\x7f]/g, '').trim();
+
+  return (sanitized || 'unnamed-file').slice(0, 500);
+}
 }

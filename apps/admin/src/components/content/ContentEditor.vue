@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, watch } from "vue";
 import { EditorContent, useEditor } from "@tiptap/vue-3";
 import StarterKit from "@tiptap/starter-kit";
 import Placeholder from "@tiptap/extension-placeholder";
+import Image from "@tiptap/extension-image";
 
 type JsonObject = Record<string, unknown>;
 
@@ -48,6 +49,13 @@ const editor = useEditor({
     }),
     Placeholder.configure({
       placeholder: "Начните писать материал...",
+    }),
+    Image.configure({
+      inline: false,
+      allowBase64: false,
+      HTMLAttributes: {
+        class: "content-editor__image",
+      },
     }),
   ],
   onUpdate: ({ editor: currentEditor }) => {
@@ -109,6 +117,30 @@ function toggleLink(): void {
     .focus()
     .extendMarkRange("link")
     .setLink({ href: normalizedUrl })
+    .run();
+}
+
+function insertImageByUrl(): void {
+  if (!editor.value || props.disabled) return;
+
+  const url = window.prompt("Введите URL изображения:");
+
+  if (!url) return;
+
+  const normalizedUrl = url.trim();
+
+  if (!/^https?:\/\//i.test(normalizedUrl)) {
+    window.alert("Укажите полный URL изображения с http:// или https://");
+    return;
+  }
+
+  editor.value
+    .chain()
+    .focus()
+    .setImage({
+      src: normalizedUrl,
+      alt: "",
+    })
     .run();
 }
 
@@ -236,6 +268,16 @@ onBeforeUnmount(() => {
           @click="toggleLink"
         >
           <span aria-hidden="true">↗</span>
+        </button>
+
+        <button
+          type="button"
+          title="Изображение по URL"
+          aria-label="Изображение по URL"
+          :disabled="disabled"
+          @click="insertImageByUrl"
+        >
+          <span aria-hidden="true">▧</span>
         </button>
 
         <button
@@ -381,6 +423,14 @@ onBeforeUnmount(() => {
 .content-editor__content :deep(.tiptap a) {
   color: #5869ad;
   text-decoration: underline;
+}
+
+.content-editor__content :deep(.tiptap img.content-editor__image) {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  margin: 18px auto;
+  border-radius: 6px;
 }
 
 .content-editor__content :deep(.tiptap hr) {
